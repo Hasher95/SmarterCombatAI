@@ -17,7 +17,7 @@
     "file": "actor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 8632704,
-    "sha256": "7fd90e40f17a4b6f76ca3cddf8738f6197df40337b18f1468ff328c7beca0780"
+    "sha256": "c3de8ad46f93ed4f40484ddcc83343c1e9c57812977eb534543c5d32562e634b"
   },
   "schema": {
     "file": "schema.json",
@@ -38,10 +38,10 @@
   },
   "source": {
     "host": "published",
-    "run": "v6.3-vanilla-pure-rl",
-    "stage": "p15_polish/soup2",
-    "update": 100,
-    "path": "v6.3-vanilla-pure-rl/p15_polish/soup2",
+    "run": "v6.4-vanilla-pure-rl",
+    "stage": "soups/p1_400_plus_p15_soup2",
+    "update": 500,
+    "path": "v6.4-vanilla-pure-rl/soups/p1_400_plus_p15_soup2",
     "checkpoint_metadata": {
       "arch_version": "2",
       "critic_conditional": "1",
@@ -54,22 +54,22 @@
       "n_world_layers": "3",
       "schema": "rwobs-v4_gear-f34db63c8b6c09d9",
       "soup_count": "2",
-      "soup_max_rel_l2": "0.002266",
-      "soup_min_cosine": "0.999997",
-      "soup_sources": "grandmaster_u75.safetensors,grandmaster_u100.safetensors",
+      "soup_max_rel_l2": "0.011885",
+      "soup_min_cosine": "0.999929",
+      "soup_sources": "p1_core/actor.safetensors,p15_polish/soup2/actor.safetensors",
       "soup_weights": "0.5000,0.5000",
-      "update": "100"
+      "update": "500"
     },
     "files": [
       {
         "file": "actor_csharp.bin",
         "bytes": 8632704,
-        "sha256": "7fd90e40f17a4b6f76ca3cddf8738f6197df40337b18f1468ff328c7beca0780"
+        "sha256": "c3de8ad46f93ed4f40484ddcc83343c1e9c57812977eb534543c5d32562e634b"
       },
       {
         "file": "actor.safetensors",
-        "bytes": 8641970,
-        "sha256": "b616a0f6f9f6df274361260fb8d2e85b063b85fffd1be9efa01babbfb98cf6a3",
+        "bytes": 8641959,
+        "sha256": "1001cd4208d5125d79cd04390f48348bfe61a08c65cf32bab9f21e427fcee412",
         "note": "every tensor equals actor_csharp.bin's, bit for bit"
       }
     ],
@@ -77,14 +77,14 @@
   },
   "packaged": {
     "tool": "tools/BrainModels/brain_models.py",
-    "date": "2026-12-12T17:55:46Z"
+    "date": "2026-12-12T20:26:13Z"
   },
   "win_predictor": {
     "file": "win_predictor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 2046797,
-    "sha256": "cc3dec683be2580282bd55e9e4491fe3c70bb56857517d2207fb158cbf9dc184",
-    "source": "v6.3-vanilla-pure-rl/p15_polish/soup2/win_predictor",
+    "sha256": "95d055c0798f0888a46de79aab770401757ea2d3510155f9900de34d808fd38d",
+    "source": "v6.4-vanilla-pure-rl/soups/p1_400_plus_p15_soup2/win_predictor",
     "evaluation": {
       "schema": "rwobs-v4_gear-f34db63c8b6c09d9",
       "network": {
@@ -97,19 +97,19 @@
         "parameters": 510406
       },
       "gate_passed": true,
-      "best_epoch": 2,
-      "platt_scale": 0.950529,
-      "platt_bias": 0.0416983,
+      "best_epoch": 6,
+      "platt_scale": 0.816724,
+      "platt_bias": 0.0421251,
       "csharp_platt_folded": true,
       "holdout": {
-        "count": 53533,
-        "auc": 0.824187,
-        "ece_10bin": 0.037838,
-        "brier": 0.169615,
-        "brier_skill": 0.303735,
-        "log_loss": 0.507123,
-        "log_loss_ratio": 0.745435,
-        "accuracy": 0.741225
+        "count": 53525,
+        "auc": 0.851542,
+        "ece_10bin": 0.0206202,
+        "brier": 0.154043,
+        "brier_skill": 0.360032,
+        "log_loss": 0.465406,
+        "log_loss_ratio": 0.690064,
+        "accuracy": 0.767529
       }
     },
     "network": {

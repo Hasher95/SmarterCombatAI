@@ -80,7 +80,11 @@ namespace SmarterCombatAI.Observation
         internal void BeginTickBatch(int tick) => PawnCache.BeginTickBatch(tick);
 
         /// <summary>Ends the active tick batch and drops cached pawn references.</summary>
-        internal void EndTickBatch() => PawnCache.EndTickBatch();
+        internal void EndTickBatch()
+        {
+            PawnCache.EndTickBatch();
+            sight.Mirror?.InvalidateStandingPawns();
+        }
 
         /// <summary>The frame every build writes into, reused.</summary>
         public ObservationFrame Frame { get; }
@@ -117,7 +121,9 @@ namespace SmarterCombatAI.Observation
         }
 
         /// <summary>Builds the pawn's observation at the current tick into <see cref="Frame"/>.</summary>
-        public ObservationFrame Build(Pawn pawn)
+        public ObservationFrame Build(Pawn pawn) => BuildWithPrepared(pawn, null);
+
+        internal ObservationFrame BuildWithPrepared(Pawn pawn, PrepWorkerSlot prep)
         {
             if (pawn?.MapHeld == null)
             {
@@ -128,7 +134,7 @@ namespace SmarterCombatAI.Observation
             int tick = Find.TickManager.TicksGame;
             Frame.Begin(pawn, tick);
             PawnCache.BeginBuild(pawn.MapHeld, tick);
-            Context.Build(pawn, PawnCache);
+            Context.Build(pawn, PawnCache, prep);
             Targets.Collect(Context);
             FillSlots();
             ref PawnSnapshot selfSnap = ref PawnCache.Get(pawn, this, isSelf: true);
@@ -139,7 +145,7 @@ namespace SmarterCombatAI.Observation
             MyDownStats = selfSnap.DownStats;
             ComputeTeammateAims();
             long contextDone = Stopwatch.GetTimestamp();
-            candidates.Build(this);
+            candidates.Build(this, prep);
             long candidatesDone = Stopwatch.GetTimestamp();
             AttackMask.Fill(Context, Targets, Frame);
             ActionMasks.Write(Context, Frame);
@@ -154,6 +160,7 @@ namespace SmarterCombatAI.Observation
             structures.Write(this);
             hazards.Write(this);
             cellTargets.Write(this);
+            Context.Travel.ClearPrepared();
             LastTimes = new BuildTimes
             {
                 Context = contextDone - start,

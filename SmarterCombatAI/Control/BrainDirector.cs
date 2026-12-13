@@ -71,6 +71,7 @@ namespace SmarterCombatAI.Control
             instance = this;
             ControlledCount = 0;
             Flying.Clear();
+            MapGeometryMirror.ResetStaticCache();
         }
 
         public static BrainDirector Instance => instance;
@@ -1013,27 +1014,32 @@ namespace SmarterCombatAI.Control
             bool useAsync = modelSource != null && !LiveCombatReplay.Enabled;
             int tickBudget = DecisionRounds<BrainPawnState>.DecisionsPerTick;
 
-            rounds.BeginTick(tick, tickBudget);
-            foreach (BrainPawnState state in controlled)
-            {
-                rounds.Offer(state.TeamKey, state, state.Clock, FloorTicks(state), CanDecide);
-            }
-
-            if (!rounds.HasCandidates) return;
-
-            Rand.PushState(tick);
-            try
-            {
-                rounds.Shuffle(VerseRandom.Instance);
-            }
-            finally
-            {
-                Rand.PopState();
-            }
-
             modelSource?.BeginTickBatch(tick);
             try
             {
+                if (useAsync)
+                {
+                    modelSource.DrainPrepared(tick, asyncGeneration, CanDecideNow, meter);
+                }
+
+                rounds.BeginTick(tick, tickBudget);
+                foreach (BrainPawnState state in controlled)
+                {
+                    rounds.Offer(state.TeamKey, state, state.Clock, FloorTicks(state), CanDecide);
+                }
+
+                if (!rounds.HasCandidates) return;
+
+                Rand.PushState(tick);
+                try
+                {
+                    rounds.Shuffle(VerseRandom.Instance);
+                }
+                finally
+                {
+                    Rand.PopState();
+                }
+
                 while (rounds.TakeRound())
                 {
                     roundPawns.Clear();
@@ -1054,10 +1060,14 @@ namespace SmarterCombatAI.Control
                             context.Control = ControlTable.ForPawn(state.Pawn);
                             context.Meter = meter;
                             context.Random = VerseRandom.Instance;
-                            if (modelSource.TrySubmitAsync(state, context, asyncGeneration))
+                            // Offload TravelFlood + CandidatePool/Generators to worker threads first;
+                            // never fall through to a synchronous forward pass when workers are busy.
+                            if (!modelSource.TrySubmitPrepAsync(state, context, asyncGeneration))
                             {
-                                continue;
+                                break;
                             }
+
+                            continue;
                         }
 
                         roundPawns.Add(state);

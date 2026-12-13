@@ -20,6 +20,43 @@ namespace SmarterCombatAI.Observation
     {
         private static readonly Dictionary<ThingDef, bool> PackOwnerDefCache = new Dictionary<ThingDef, bool>();
 
+        internal static bool HasCoveredAbility(Pawn pawn, UsableSet set)
+        {
+            List<Ability> abilities = pawn.abilities?.AllAbilitiesForReading;
+            if (abilities == null || abilities.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < abilities.Count; i++)
+            {
+                if (IsCovered(abilities[i].def, set))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static bool WornHasPackOwner(List<Apparel> worn)
+        {
+            if (worn == null || worn.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < worn.Count; i++)
+            {
+                if (DefHasPackVerbOwner(worn[i].def))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static bool DefHasPackVerbOwner(ThingDef def)
         {
             if (def == null)

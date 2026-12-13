@@ -7,6 +7,7 @@ using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
 using UnityEngine;
 using Verse;
+using Verse.AI;
 
 namespace SmarterCombatAI.CombatExtended
 {
@@ -25,15 +26,73 @@ namespace SmarterCombatAI.CombatExtended
             var ammo = Ammo(pawn);
             if (ammo == null) return;
             if (ammo.HasMagazine) output.Add(BrainUsable.OfOrder(UsableKind.Reload));
-            if (!ammo.UseAmmo || ammo.CurAmmoSet?.ammoTypes == null) return;
+            List<AmmoLink> ammoTypes = ammo.UseAmmo ? ammo.CurAmmoSet?.ammoTypes : null;
+            if (ammoTypes == null) return;
 
-            foreach (var link in ammo.CurAmmoSet.ammoTypes)
+            ThingOwner<Thing> inv = pawn.inventory?.innerContainer;
+            if (inv == null || inv.Count == 0) return;
+            AmmoDef selected = ammo.SelectedAmmo;
+            for (int i = 0; i < ammoTypes.Count; i++)
             {
-                if (link.ammo != null && link.ammo != ammo.SelectedAmmo && HasItem(pawn, link.ammo))
+                AmmoDef def = ammoTypes[i].ammo;
+                if (def != null && def != selected && HasItem(inv, def))
                 {
-                    output.Add(new BrainUsable { Kind = UsableKind.SwitchAmmo, Ammo = link.ammo });
+                    output.Add(new BrainUsable { Kind = UsableKind.SwitchAmmo, Ammo = def });
                 }
             }
+        }
+
+        public int CountReadyAmmo(Pawn pawn)
+        {
+            Job current = pawn.jobs?.curJob;
+            if (current != null && current.def == null)
+            {
+                return 0;
+            }
+
+            var ammo = Ammo(pawn);
+            if (ammo == null || !pawn.Spawned || pawn.Downed || pawn.Dead || Reloading(pawn)
+                || pawn.jobs.curDriver is IJobDriver_Tactical || ammo.Wielder != pawn)
+            {
+                return 0;
+            }
+
+            int ready = 0;
+            if (ammo.HasMagazine && LastReloadTick(ammo) != Find.TickManager.TicksGame)
+            {
+                if (!ammo.UseAmmo)
+                {
+                    ready++;
+                }
+                else
+                {
+                    bool oneAtATime = ammo.Props.reloadOneAtATime && ammo.SelectedAmmo == ammo.CurrentAmmo;
+                    if ((!oneAtATime || !ammo.FullMagazine) && (HasAmmoFast(ammo) || (!oneAtATime && ammo.CurMagCount > 0)))
+                    {
+                        ready++;
+                    }
+                }
+            }
+
+            List<AmmoLink> ammoTypes = ammo.UseAmmo ? ammo.CurAmmoSet?.ammoTypes : null;
+            if (ammoTypes != null)
+            {
+                ThingOwner<Thing> inv = pawn.inventory?.innerContainer;
+                if (inv != null && inv.Count > 0)
+                {
+                    AmmoDef selected = ammo.SelectedAmmo;
+                    for (int i = 0; i < ammoTypes.Count; i++)
+                    {
+                        AmmoLink link = ammoTypes[i];
+                        if (link.ammo != null && link.ammo != selected && link.projectile != null && HasItem(inv, link.ammo))
+                        {
+                            ready++;
+                        }
+                    }
+                }
+            }
+
+            return ready;
         }
 
         // Match CE's same-tick guard without calling TryStartReload while building the action mask.
@@ -58,7 +117,7 @@ namespace SmarterCombatAI.CombatExtended
             if (!ammo.HasMagazine || LastReloadTick(ammo) == Find.TickManager.TicksGame) return false;
             if (!ammo.UseAmmo) return true;
             bool oneAtATime = ammo.Props.reloadOneAtATime && ammo.SelectedAmmo == ammo.CurrentAmmo;
-            return (!oneAtATime || !ammo.FullMagazine) && (ammo.HasAmmo || !oneAtATime && ammo.CurMagCount > 0);
+            return (!oneAtATime || !ammo.FullMagazine) && (HasAmmoFast(ammo) || !oneAtATime && ammo.CurMagCount > 0);
         }
 
         public string OrderAmmo(Pawn pawn, BrainUsable usable)
@@ -73,6 +132,7 @@ namespace SmarterCombatAI.CombatExtended
 
             if (!ammo.HasMagazine) return null;
             ammo.TryStartReload();
+            InvalidatePerTickVerbCaches();
             return Reloading(pawn) ? null : "Combat Extended did not start reloading";
         }
 
@@ -107,19 +167,59 @@ namespace SmarterCombatAI.CombatExtended
 
         private static ThingDef ProjectileFor(CompAmmoUser ammo, ThingDef choice)
         {
-            if (ammo.CurAmmoSet?.ammoTypes == null) return null;
-            foreach (var link in ammo.CurAmmoSet.ammoTypes)
+            List<AmmoLink> ammoTypes = ammo.CurAmmoSet?.ammoTypes;
+            if (ammoTypes == null) return null;
+            for (int i = 0; i < ammoTypes.Count; i++)
             {
-                if (link.ammo == choice) return link.projectile;
+                if (ammoTypes[i].ammo == choice) return ammoTypes[i].projectile;
             }
             return null;
         }
 
         private static bool HasItem(Pawn pawn, ThingDef choice)
         {
-            if (pawn.inventory?.innerContainer == null) return false;
-            foreach (Thing item in pawn.inventory.innerContainer)
+            ThingOwner<Thing> inv = pawn.inventory?.innerContainer;
+            return inv != null && HasItem(inv, choice);
+        }
+
+        /// <summary>
+        /// Zero-allocation exact equivalent of CompAmmoUser.HasAmmo (avoids CE's nested LINQ closure).
+        /// </summary>
+        private static bool HasAmmoFast(CompAmmoUser ammo)
+        {
+            CompInventory compInv = ammo.CompInventory;
+            if (compInv == null) return false;
+            List<Thing> ammoList = compInv.ammoList;
+            if (ammoList == null || ammoList.Count == 0) return false;
+            List<AmmoLink> ammoTypes = ammo.CurAmmoSet?.ammoTypes;
+            if (ammoTypes == null || ammoTypes.Count == 0) return false;
+            for (int i = 0; i < ammoList.Count; i++)
             {
+                ThingDef def = ammoList[i].def;
+                for (int j = 0; j < ammoTypes.Count; j++)
+                {
+                    if (ammoTypes[j].ammo == def) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Zero-allocation exact equivalent of CompAmmoUser.CanBeFiredNow.
+        /// </summary>
+        internal static bool CanBeFiredFast(CompAmmoUser ammo)
+        {
+            if (ammo == null) return true;
+            if (ammo.GetType() != typeof(CompAmmoUser)) return ammo.CanBeFiredNow;
+            if (ammo.HasMagazine) return ammo.CurMagCount > 0;
+            return !ammo.UseAmmo || HasAmmoFast(ammo);
+        }
+
+        private static bool HasItem(ThingOwner<Thing> inv, ThingDef choice)
+        {
+            for (int i = 0; i < inv.Count; i++)
+            {
+                Thing item = inv[i];
                 if (item.def == choice && item.stackCount > 0) return true;
             }
             return false;

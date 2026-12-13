@@ -128,6 +128,9 @@ namespace SmarterCombatAI.Observation
         private static StatDef meleeArmorPenetration;
         private static readonly Dictionary<ApparelCoverageKey, int[]> ApparelCoverageCache = new Dictionary<ApparelCoverageKey, int[]>();
         private static readonly Dictionary<ThingDef, bool> CombatDrugDefCache = new Dictionary<ThingDef, bool>();
+        private static readonly Dictionary<HediffDef, bool> HediffDisappearsDefCache = new Dictionary<HediffDef, bool>();
+        private static ThingDef ceBlackSmokeDef;
+        private static bool ceBlackSmokeDefResolved;
 
         private static readonly AccessTools.FieldRef<Verb, int> BurstShotsLeftRef = AccessTools.FieldRefAccess<Verb, int>("burstShotsLeft");
         private static readonly AccessTools.FieldRef<CompShield, int> TicksToResetRef = AccessTools.FieldRefAccess<CompShield, int>("ticksToReset");
@@ -213,16 +216,34 @@ namespace SmarterCombatAI.Observation
         public static HealthSummary Health(Pawn pawn)
         {
             PawnCapacitiesHandler capacities = pawn.health.capacities;
-            int ticks = HealthUtility.TicksUntilDeathDueToBloodLoss(pawn);
+            HediffSet hediffSet = pawn.health.hediffSet;
+            bool isFlesh = pawn.RaceProps.IsFlesh;
+            if (hediffSet.hediffs.Count == 0)
+            {
+                return new HealthSummary
+                {
+                    SummaryHealth = 1f,
+                    Pain = 0f,
+                    Consciousness = capacities.GetLevel(PawnCapacityDefOf.Consciousness),
+                    Moving = capacities.GetLevel(PawnCapacityDefOf.Moving),
+                    Manipulation = capacities.GetLevel(PawnCapacityDefOf.Manipulation),
+                    Sight = capacities.GetLevel(PawnCapacityDefOf.Sight),
+                    BleedRate = 0f,
+                    TicksToDeathByBloodLoss = -1,
+                };
+            }
+
+            float rawBleed = hediffSet.BleedRateTotal;
+            int ticks = rawBleed < 0.0001f ? -1 : HealthUtility.TicksUntilDeathDueToBloodLoss(pawn);
             return new HealthSummary
             {
                 SummaryHealth = pawn.health.summaryHealth.SummaryHealthPercent,
-                Pain = RaceObservationRules.OrganicHealthValue(pawn.RaceProps.IsFlesh, pawn.health.hediffSet.PainTotal),
+                Pain = RaceObservationRules.OrganicHealthValue(isFlesh, hediffSet.PainTotal),
                 Consciousness = capacities.GetLevel(PawnCapacityDefOf.Consciousness),
                 Moving = capacities.GetLevel(PawnCapacityDefOf.Moving),
                 Manipulation = capacities.GetLevel(PawnCapacityDefOf.Manipulation),
                 Sight = capacities.GetLevel(PawnCapacityDefOf.Sight),
-                BleedRate = RaceObservationRules.OrganicHealthValue(pawn.RaceProps.IsFlesh, pawn.health.hediffSet.BleedRateTotal),
+                BleedRate = RaceObservationRules.OrganicHealthValue(isFlesh, rawBleed),
                 TicksToDeathByBloodLoss = ticks == int.MaxValue ? -1 : ticks,
             };
         }
@@ -296,6 +317,16 @@ namespace SmarterCombatAI.Observation
 
             float max = shield.parent.GetStatValue(StatDefOf.EnergyShieldEnergyMax);
             return max > 0f ? Mathf.Clamp01(shield.Energy / max) : 0f;
+        }
+
+        internal static float ShieldFraction(CompShield shield, float cachedMaxEnergy)
+        {
+            if (shield == null)
+            {
+                return 0f;
+            }
+
+            return cachedMaxEnergy > 0f ? Mathf.Clamp01(shield.Energy / cachedMaxEnergy) : 0f;
         }
 
         /// <summary>The ticks the shield belt takes to come back after breaking, 0 when it stands.</summary>
@@ -699,6 +730,37 @@ namespace SmarterCombatAI.Observation
             return state;
         }
 
+        private static bool HediffDefHasDisappearsComp(HediffDef def)
+        {
+            if (def == null)
+            {
+                return false;
+            }
+
+            if (HediffDisappearsDefCache.TryGetValue(def, out bool cached))
+            {
+                return cached;
+            }
+
+            bool has = false;
+            List<HediffCompProperties> comps = def.comps;
+            if (comps != null)
+            {
+                for (int i = 0; i < comps.Count; i++)
+                {
+                    System.Type compClass = comps[i]?.compClass;
+                    if (compClass != null && typeof(HediffComp_Disappears).IsAssignableFrom(compClass))
+                    {
+                        has = true;
+                        break;
+                    }
+                }
+            }
+
+            HediffDisappearsDefCache[def] = has;
+            return has;
+        }
+
         /// <summary>
         /// The longest ticksToDisappear of the pawn's hediffs with a HediffComp_Disappears, split by whether
         /// the game marks the hediff bad (HediffDef.isBad): the buffs (Painblock, Focus, Invisibility) and
@@ -711,13 +773,19 @@ namespace SmarterCombatAI.Observation
             List<Hediff> hediffs = pawn.health.hediffSet.hediffs;
             for (int i = 0; i < hediffs.Count; i++)
             {
-                HediffComp_Disappears disappears = hediffs[i].TryGetComp<HediffComp_Disappears>();
+                Hediff h = hediffs[i];
+                if (!HediffDefHasDisappearsComp(h.def))
+                {
+                    continue;
+                }
+
+                HediffComp_Disappears disappears = h.TryGetComp<HediffComp_Disappears>();
                 if (disappears == null)
                 {
                     continue;
                 }
 
-                if (hediffs[i].def.isBad)
+                if (h.def.isBad)
                 {
                     debuff = Mathf.Max(debuff, disappears.ticksToDisappear);
                 }
@@ -811,10 +879,21 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
+            if (!ceBlackSmokeDefResolved)
+            {
+                ceBlackSmokeDef = DefDatabase<ThingDef>.GetNamedSilentFail("Gas_BlackSmoke");
+                ceBlackSmokeDefResolved = true;
+            }
+
+            if (ceBlackSmokeDef == null || map.listerThings.ThingsOfDef(ceBlackSmokeDef).Count == 0)
+            {
+                return false;
+            }
+
             List<Thing> things = pawn.Position.GetThingList(map);
             for (int i = 0; i < things.Count; i++)
             {
-                if (things[i].def.defName == "Gas_BlackSmoke")
+                if (things[i].def == ceBlackSmokeDef)
                 {
                     return true;
                 }

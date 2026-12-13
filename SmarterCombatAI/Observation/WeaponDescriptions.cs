@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using UnityEngine;
@@ -11,7 +12,15 @@ namespace SmarterCombatAI.Observation
     /// </summary>
     public static class WeaponDescriptions
     {
+        private const int CacheMaxEntries = 512;
         private static StatDef meleeArmorPenetration;
+        private static readonly Dictionary<int, CachedWeaponDescription> DescriptionCache = new Dictionary<int, CachedWeaponDescription>(128);
+
+        private struct CachedWeaponDescription
+        {
+            public int HitPoints;
+            public WeaponValues Values;
+        }
 
         /// <summary>A weapon order's weapon: an item with CompEquippable (ThingDef.IsWeapon and TryGetComp&lt;CompEquippable&gt;).</summary>
         public static bool IsOrderWeapon(Thing thing) => thing.def.IsWeapon && thing.TryGetComp<CompEquippable>() != null;
@@ -24,11 +33,12 @@ namespace SmarterCombatAI.Observation
                 return null;
             }
 
-            foreach (Thing thing in cell.GetThingList(map))
+            List<Thing> things = cell.GetThingList(map);
+            for (int i = 0; i < things.Count; i++)
             {
-                if (IsOrderWeapon(thing))
+                if (IsOrderWeapon(things[i]))
                 {
-                    return thing;
+                    return things[i];
                 }
             }
 
@@ -44,6 +54,25 @@ namespace SmarterCombatAI.Observation
         /// wielder for a weapon nobody holds or wears.
         /// </summary>
         public static WeaponValues Describe(Thing weapon)
+        {
+            int id = weapon.thingIDNumber;
+            int hp = weapon.HitPoints;
+            if (DescriptionCache.TryGetValue(id, out CachedWeaponDescription cached) && cached.HitPoints == hp)
+            {
+                return cached.Values;
+            }
+
+            WeaponValues values = DescribeUncached(weapon);
+            if (DescriptionCache.Count >= CacheMaxEntries)
+            {
+                DescriptionCache.Clear();
+            }
+
+            DescriptionCache[id] = new CachedWeaponDescription { HitPoints = hp, Values = values };
+            return values;
+        }
+
+        private static WeaponValues DescribeUncached(Thing weapon)
         {
             var values = new WeaponValues { Present = true };
             ThingDef def = weapon.def;

@@ -42,13 +42,14 @@ namespace SmarterCombatAI.Observation
         public const int MaxTeammates = 15;
         public const int MaxEnemies = 16;
 
-        private readonly NearerFirst nearer;
-        private readonly NearerFirst standingThenNearer;
+        private readonly int[] mateDistSq = new int[MaxTeammates];
+        private readonly int[] mateId = new int[MaxTeammates];
+        private readonly bool[] enemyDowned = new bool[MaxEnemies];
+        private readonly int[] enemyDistSq = new int[MaxEnemies];
+        private readonly int[] enemyId = new int[MaxEnemies];
 
         public DecisionContext()
         {
-            nearer = new NearerFirst(this, standingFirst: false);
-            standingThenNearer = new NearerFirst(this, standingFirst: true);
         }
 
         public Pawn Pawn { get; private set; }
@@ -128,9 +129,11 @@ namespace SmarterCombatAI.Observation
         public static bool CarriesObjective(Pawn pawn) => false;
 
         /// <summary>Fills the context for the pawn at the current tick.</summary>
-        public void Build(Pawn pawn) => Build(pawn, null);
+        public void Build(Pawn pawn) => Build(pawn, null, null);
 
-        internal void Build(Pawn pawn, PawnTickCache cache)
+        internal void Build(Pawn pawn, PawnTickCache cache) => Build(pawn, cache, null);
+
+        internal void BuildWithoutTravel(Pawn pawn, PawnTickCache cache)
         {
             Pawn = pawn;
             Map = pawn.MapHeld;
@@ -158,10 +161,22 @@ namespace SmarterCombatAI.Observation
                     }
                 }
             }
+        }
+
+        internal void Build(Pawn pawn, PawnTickCache cache, PrepWorkerSlot prep)
+        {
+            BuildWithoutTravel(pawn, cache);
 
             if (CanAct)
             {
-                Travel.Build(pawn);
+                if (prep != null && prep.CanAct && prep.HasReached && prep.Map == Map && prep.StartPos == pawn.Position)
+                {
+                    Travel.AdoptPrepared(prep);
+                }
+                else
+                {
+                    Travel.Build(pawn);
+                }
             }
             else
             {
@@ -290,6 +305,12 @@ namespace SmarterCombatAI.Observation
 
             bool pawnSpawned = Pawn.Spawned;
             Faction mine = Pawn.Faction;
+            bool meMental = Pawn.InMentalState;
+            bool mePrisoner = Pawn.IsPrisoner;
+            IntVec3 origin = Pawn.Position;
+            int ox = origin.x;
+            int oz = origin.z;
+            int attention = Math.Max(0, Math.Min(Tier.MaxEnemies, MaxEnemies));
             int tick = Tick;
             int memory = BrainControl.Settings?.EngagementMemoryTicks ?? InCombatRule.DefaultEngagementMemoryTicks;
             if (cache != null)
@@ -305,25 +326,35 @@ namespace SmarterCombatAI.Observation
                     }
 
                     Faction theirs = e.Faction;
+                    bool sameFaction = mine != null && theirs == mine;
                     if (mine != null && theirs != null && !e.IsPrisoner && e.TrackedRace
-                        && (theirs == mine || mine.RelationKindWith(theirs) == FactionRelationKind.Ally))
+                        && (sameFaction || mine.RelationKindWith(theirs) == FactionRelationKind.Ally))
                     {
                         if (!e.Downed)
                         {
                             StandingTeammates++;
                         }
 
-                        Teammates.Add(other);
+                        int dx = e.Position.x - ox;
+                        int dz = e.Position.z - oz;
+                        OfferTeammate(other, dx * dx + dz * dz, e.ThingId);
                     }
 
-                    if (pawnSpawned && !e.Fogged && !e.Invisible && !e.PeacefulNonCombatant && Pawn.HostileTo(other))
+                    if (pawnSpawned && !e.Fogged && !e.Invisible && !e.PeacefulNonCombatant
+                        && !(sameFaction && !meMental && !e.InMentalState && !mePrisoner && !e.IsPrisoner)
+                        && Pawn.HostileTo(other))
                     {
                         if (!e.Downed)
                         {
                             StandingEnemies++;
                         }
 
-                        Enemies.Add(other);
+                        if (attention > 0)
+                        {
+                            int dx = e.Position.x - ox;
+                            int dz = e.Position.z - oz;
+                            OfferEnemy(other, e.Downed, dx * dx + dz * dz, e.ThingId, attention);
+                        }
                     }
                 }
             }
@@ -339,18 +370,24 @@ namespace SmarterCombatAI.Observation
                     }
 
                     Faction theirs = other.Faction;
+                    bool sameFaction = mine != null && theirs == mine;
                     if (mine != null && theirs != null && !other.IsPrisoner && Coverage.TrackedRace(other.def)
-                        && (theirs == mine || mine.RelationKindWith(theirs) == FactionRelationKind.Ally))
+                        && (sameFaction || mine.RelationKindWith(theirs) == FactionRelationKind.Ally))
                     {
                         if (!other.Downed)
                         {
                             StandingTeammates++;
                         }
 
-                        Teammates.Add(other);
+                        IntVec3 pos = other.Position;
+                        int dx = pos.x - ox;
+                        int dz = pos.z - oz;
+                        OfferTeammate(other, dx * dx + dz * dz, other.thingIDNumber);
                     }
 
-                    if (pawnSpawned && !other.Fogged() && Pawn.HostileTo(other) && !other.IsPsychologicallyInvisible()
+                    if (pawnSpawned && !other.Fogged()
+                        && !(sameFaction && !meMental && !other.InMentalState && !mePrisoner && !other.IsPrisoner)
+                        && Pawn.HostileTo(other) && !other.IsPsychologicallyInvisible()
                         && !CombatSense.IsPeacefulColonyNonCombatant(other, tick, memory))
                     {
                         if (!other.Downed)
@@ -358,49 +395,98 @@ namespace SmarterCombatAI.Observation
                             StandingEnemies++;
                         }
 
-                        Enemies.Add(other);
+                        if (attention > 0)
+                        {
+                            IntVec3 pos = other.Position;
+                            int dx = pos.x - ox;
+                            int dz = pos.z - oz;
+                            OfferEnemy(other, other.Downed, dx * dx + dz * dz, other.thingIDNumber, attention);
+                        }
                     }
                 }
             }
-
-            Teammates.Sort(nearer);
-            if (Teammates.Count > MaxTeammates)
-            {
-                Teammates.RemoveRange(MaxTeammates, Teammates.Count - MaxTeammates);
-            }
-
-            Enemies.Sort(standingThenNearer);
-            int attention = Math.Max(0, Math.Min(Tier.MaxEnemies, MaxEnemies));
-            if (Enemies.Count > attention)
-            {
-                Enemies.RemoveRange(attention, Enemies.Count - attention);
-            }
         }
 
-        // Nearest the deciding pawn first, ties by thingIDNumber; optionally standing pawns before downed ones.
-        private sealed class NearerFirst : IComparer<Pawn>
+        private void OfferTeammate(Pawn mate, int distSq, int id)
         {
-            private readonly DecisionContext context;
-            private readonly bool standingFirst;
-
-            public NearerFirst(DecisionContext context, bool standingFirst)
+            int count = Teammates.Count;
+            if (count == MaxTeammates)
             {
-                this.context = context;
-                this.standingFirst = standingFirst;
-            }
-
-            public int Compare(Pawn a, Pawn b)
-            {
-                if (standingFirst && a.Downed != b.Downed)
+                int last = count - 1;
+                if (distSq > mateDistSq[last] || (distSq == mateDistSq[last] && id >= mateId[last]))
                 {
-                    return a.Downed ? 1 : -1;
+                    return;
                 }
-
-                IntVec3 origin = context.Pawn.Position;
-                int da = (a.Position - origin).LengthHorizontalSquared;
-                int db = (b.Position - origin).LengthHorizontalSquared;
-                return da != db ? da.CompareTo(db) : a.thingIDNumber.CompareTo(b.thingIDNumber);
             }
+
+            int pos = count;
+            if (count < MaxTeammates)
+            {
+                Teammates.Add(mate);
+            }
+            else
+            {
+                pos = count - 1;
+            }
+
+            while (pos > 0 && (distSq < mateDistSq[pos - 1] || (distSq == mateDistSq[pos - 1] && id < mateId[pos - 1])))
+            {
+                Teammates[pos] = Teammates[pos - 1];
+                mateDistSq[pos] = mateDistSq[pos - 1];
+                mateId[pos] = mateId[pos - 1];
+                pos--;
+            }
+
+            Teammates[pos] = mate;
+            mateDistSq[pos] = distSq;
+            mateId[pos] = id;
+        }
+
+        private void OfferEnemy(Pawn enemy, bool downed, int distSq, int id, int limit)
+        {
+            int count = Enemies.Count;
+            if (count == limit)
+            {
+                int last = count - 1;
+                if (!EnemyBefore(downed, distSq, id, enemyDowned[last], enemyDistSq[last], enemyId[last]))
+                {
+                    return;
+                }
+            }
+
+            int pos = count;
+            if (count < limit)
+            {
+                Enemies.Add(enemy);
+            }
+            else
+            {
+                pos = count - 1;
+            }
+
+            while (pos > 0 && EnemyBefore(downed, distSq, id, enemyDowned[pos - 1], enemyDistSq[pos - 1], enemyId[pos - 1]))
+            {
+                Enemies[pos] = Enemies[pos - 1];
+                enemyDowned[pos] = enemyDowned[pos - 1];
+                enemyDistSq[pos] = enemyDistSq[pos - 1];
+                enemyId[pos] = enemyId[pos - 1];
+                pos--;
+            }
+
+            Enemies[pos] = enemy;
+            enemyDowned[pos] = downed;
+            enemyDistSq[pos] = distSq;
+            enemyId[pos] = id;
+        }
+
+        private static bool EnemyBefore(bool aDowned, int aDistSq, int aId, bool bDowned, int bDistSq, int bId)
+        {
+            if (aDowned != bDowned)
+            {
+                return !aDowned;
+            }
+
+            return aDistSq != bDistSq ? aDistSq < bDistSq : aId < bId;
         }
     }
 }

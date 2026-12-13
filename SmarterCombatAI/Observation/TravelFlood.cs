@@ -40,6 +40,9 @@ namespace SmarterCombatAI.Observation
         private int sizeX;
         private int sizeZ;
         private int[] costs;
+        private int[] preparedCosts;
+        private int preparedSizeX;
+        private int preparedSizeZ;
         private int[] enter;
         private bool[] corner;
         private int[] touched;
@@ -54,7 +57,7 @@ namespace SmarterCombatAI.Observation
         private NativeArray<int> pathGrid;
         private NativeArray<byte>.ReadOnly avoidGrid;
         private bool useAvoidGrid;
-        private Building[] edifices;
+        private byte[] edificeBlocksCorner;
 
         /// <summary>The cell the last flood started from.</summary>
         public IntVec3 Start { get; private set; }
@@ -71,25 +74,52 @@ namespace SmarterCombatAI.Observation
         internal int ReachedMinZ { get; private set; }
         internal int ReachedMaxZ { get; private set; }
         internal bool HasReached { get; private set; }
-        internal int[] CostsRaw => costs;
+        internal int[] CostsRaw => preparedCosts ?? costs;
+
+        /// <summary>Adopts a background-computed travel flood buffer with zero copying until Clear/Reset/Build.</summary>
+        internal void AdoptPrepared(PrepWorkerSlot prep)
+        {
+            preparedCosts = prep.Costs;
+            preparedSizeX = prep.SizeX;
+            preparedSizeZ = prep.SizeZ;
+            Start = prep.StartPos;
+            ReachedMinX = prep.ReachedMinX;
+            ReachedMaxX = prep.ReachedMaxX;
+            ReachedMinZ = prep.ReachedMinZ;
+            ReachedMaxZ = prep.ReachedMaxZ;
+            HasReached = prep.HasReached;
+        }
+
+        internal void ClearPrepared()
+        {
+            preparedCosts = null;
+        }
 
         /// <summary>The cheapest path cost from the start to the cell, -1 where the flood did not reach it.</summary>
         public int Cost(IntVec3 cell)
         {
-            if (costs == null || cell.x < 0 || cell.z < 0 || cell.x >= sizeX || cell.z >= sizeZ)
+            int[] arr = preparedCosts ?? costs;
+            int sx = preparedCosts != null ? preparedSizeX : sizeX;
+            int sz = preparedCosts != null ? preparedSizeZ : sizeZ;
+            if (arr == null || cell.x < 0 || cell.z < 0 || cell.x >= sx || cell.z >= sz)
             {
                 return -1;
             }
 
-            return costs[cell.z * sizeX + cell.x];
+            return arr[cell.z * sx + cell.x];
         }
 
         /// <summary>The cost to the cell of a map index (CellIndices order: z times the map's width plus x), -1 where unreached.</summary>
-        public int CostAt(int index) => costs != null ? costs[index] : -1;
+        public int CostAt(int index)
+        {
+            int[] arr = preparedCosts ?? costs;
+            return arr != null ? arr[index] : -1;
+        }
 
         /// <summary>Forgets the last flood: every cell unreached (a pawn that cannot act floods nothing).</summary>
         public void Clear(Map onMap)
         {
+            preparedCosts = null;
             Reset(onMap);
             Start = IntVec3.Invalid;
             HasReached = false;
@@ -98,6 +128,7 @@ namespace SmarterCombatAI.Observation
         /// <summary>Floods from the pawn's cell; an unspawned pawn's flood reaches nothing.</summary>
         public unsafe void Build(Pawn pawn)
         {
+            preparedCosts = null;
             Reset(pawn.MapHeld);
             HasReached = false;
             if (!pawn.Spawned)
@@ -117,7 +148,7 @@ namespace SmarterCombatAI.Observation
                 avoidGrid = avoid.Grid;
             }
 
-            edifices = map.edificeGrid.InnerArray;
+            edificeBlocksCorner = MapGeometryMirror.For(map).EdificeBlocksCorner;
             int minStep = Math.Max(1, Math.Min(cardinal, diagonal));
             int maxDist = MaxCost / minStep + 2;
             int minX = Math.Max(0, Start.x - maxDist);
@@ -141,11 +172,11 @@ namespace SmarterCombatAI.Observation
             int tCount = touchedCount;
             int qCount = queueCount;
             int qCap = queueIndex.Length;
-            Building[] edif = edifices;
 
             fixed (int* pCosts = costs, pEnter = enter, pTouched = touched, pHead = bucketHead)
             fixed (ushort* pProv = providerCost)
             fixed (bool* pBlocked = blocked, pCorner = corner)
+            fixed (byte* pEdifBlock = edificeBlocksCorner)
             {
                 if (pEnter[start] == Unknown && pCosts[start] < 0)
                 {
@@ -200,7 +231,7 @@ namespace SmarterCombatAI.Observation
                         if (hasN)
                         {
                             int nIdx = index + w;
-                            int step = EnterCostFast(nIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                            int step = EnterCostFast(nIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                             openN = pCorner[nIdx];
                             if (step >= 0)
                             {
@@ -217,7 +248,7 @@ namespace SmarterCombatAI.Observation
                         if (hasS)
                         {
                             int sIdx = index - w;
-                            int step = EnterCostFast(sIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                            int step = EnterCostFast(sIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                             openS = pCorner[sIdx];
                             if (step >= 0)
                             {
@@ -234,7 +265,7 @@ namespace SmarterCombatAI.Observation
                         if (hasE)
                         {
                             int eIdx = index + 1;
-                            int step = EnterCostFast(eIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                            int step = EnterCostFast(eIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                             openE = pCorner[eIdx];
                             if (step >= 0)
                             {
@@ -251,7 +282,7 @@ namespace SmarterCombatAI.Observation
                         if (hasW)
                         {
                             int wIdx = index - 1;
-                            int step = EnterCostFast(wIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                            int step = EnterCostFast(wIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                             openW = pCorner[wIdx];
                             if (step >= 0)
                             {
@@ -270,7 +301,7 @@ namespace SmarterCombatAI.Observation
                             if (openN && openE)
                             {
                                 int neIdx = index + w + 1;
-                                int step = EnterCostFast(neIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                                int step = EnterCostFast(neIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                                 if (step >= 0)
                                 {
                                     int nc = diagBase + step;
@@ -286,7 +317,7 @@ namespace SmarterCombatAI.Observation
                             if (openS && openE)
                             {
                                 int seIdx = index - w + 1;
-                                int step = EnterCostFast(seIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                                int step = EnterCostFast(seIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                                 if (step >= 0)
                                 {
                                     int nc = diagBase + step;
@@ -302,7 +333,7 @@ namespace SmarterCombatAI.Observation
                             if (openS && openW)
                             {
                                 int swIdx = index - w - 1;
-                                int step = EnterCostFast(swIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                                int step = EnterCostFast(swIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                                 if (step >= 0)
                                 {
                                     int nc = diagBase + step;
@@ -318,7 +349,7 @@ namespace SmarterCombatAI.Observation
                             if (openN && openW)
                             {
                                 int nwIdx = index + w - 1;
-                                int step = EnterCostFast(nwIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, edif);
+                                int step = EnterCostFast(nwIdx, pPath, pAvoid, pProv, pBlocked, pEnter, pCosts, pCorner, pTouched, ref tCount, pEdifBlock);
                                 if (step >= 0)
                                 {
                                     int nc = diagBase + step;
@@ -345,7 +376,7 @@ namespace SmarterCombatAI.Observation
         }
 
         private unsafe static int EnterCostFast(int index, int* pPath, byte* pAvoid, ushort* pProv, bool* pBlocked,
-            int* pEnter, int* pCosts, bool* pCorner, int* pTouched, ref int tCount, Building[] edif)
+            int* pEnter, int* pCosts, bool* pCorner, int* pTouched, ref int tCount, byte* pEdifBlock)
         {
             int known = pEnter[index];
             if (known != Unknown)
@@ -388,9 +419,7 @@ namespace SmarterCombatAI.Observation
             }
 
             pEnter[index] = cost;
-            Building edifice = edif[index];
-            bool blockedSide = edifice != null && (edifice.def.Fillage == FillCategory.Full || edifice.def.IsFence);
-            pCorner[index] = cost >= 0 && !blockedSide;
+            pCorner[index] = cost >= 0 && pEdifBlock[index] == 0;
             return cost;
         }
 

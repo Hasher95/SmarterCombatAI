@@ -63,6 +63,14 @@ namespace SmarterCombatAI.Observation.Families
         {
             DecisionContext context = builder.Context;
             FamilySlots<Verb> verbs = builder.Frame.Verbs;
+            Verb cachedVerb = null;
+            CeVerbValues cachedCeState = default;
+            bool cachedVerbAvail = false;
+            float cachedVerbRange = 0f;
+            float cachedVerbMinRange = 0f;
+            int cachedVerbCooldown = 0;
+            bool usesCe = builder.UsesCombatExtended;
+            Pawn pawn = context.Pawn;
             for (int row = 0; row < verbs.Capacity; row++)
             {
                 if (!verbs.Has(row))
@@ -74,29 +82,46 @@ namespace SmarterCombatAI.Observation.Families
                 VerbSlot verb = context.SlotNamed(name);
                 RowWriter writer = verbs.Writer(row);
                 WeaponSummary weapon = builder.MyWeapon;
-                if (builder.UsesCombatExtended)
+                if (!ReferenceEquals(verb.Verb, cachedVerb))
                 {
-                    CeVerbValues state = CeDetector.Api.VerbState(context.Pawn, verb.Verb);
-                    ce.Write(writer, row, state);
-                    if (!verb.Melee)
-                        weapon = CeDetector.Api.ForMode(context.Pawn, verb.Verb, CeAimModes.OfSlot(name), weapon, state.Recoil);
+                    cachedVerb = verb.Verb;
+                    cachedVerbAvail = context.CanAct && (!usesCe || verb.Melee || CeDetector.Api.CanFire(cachedVerb)) && cachedVerb.Available();
+                    cachedVerbRange = usesCe ? CeDetector.Api.EffectiveRange(cachedVerb) : cachedVerb.EffectiveRange;
+                    cachedVerbMinRange = verb.Melee
+                        ? cachedVerb.verbProps.EffectiveMinRange(LocalTargetInfo.Invalid, pawn)
+                        : weapon.MinRange;
+                    cachedVerbCooldown = verb.Melee
+                        ? cachedVerb.verbProps.AdjustedCooldownTicks(cachedVerb, pawn)
+                        : weapon.CooldownTicks;
+                    if (usesCe)
+                    {
+                        cachedCeState = CeDetector.Api.VerbState(pawn, cachedVerb);
+                    }
                 }
 
-                WriteRow(writer, verb, context, weapon, CeAimModes.OfSlot(name));
+                if (usesCe)
+                {
+                    ce.Write(writer, row, cachedCeState);
+                    if (!verb.Melee)
+                        weapon = CeDetector.Api.ForMode(pawn, verb.Verb, CeAimModes.OfSlot(name), weapon, cachedCeState.Recoil);
+                }
+
+                WriteRow(writer, verb, context, weapon, cachedVerbAvail, cachedVerbRange, cachedVerbMinRange, cachedVerbCooldown);
             }
         }
 
-        private void WriteRow(RowWriter w, VerbSlot verbSlot, DecisionContext context, WeaponSummary weapon, CeAimMode aimMode)
+        private void WriteRow(RowWriter w, VerbSlot verbSlot, DecisionContext context, WeaponSummary weapon,
+            bool isAvailable, float effRange, float effMinRange, int cooldownTicks)
         {
             Pawn pawn = context.Pawn;
             Verb verb = verbSlot.Verb;
             w.OneHot(slot, verbSlot.Melee ? 1 : 0);
             w.Flag(melee, verbSlot.Melee);
-            w.Flag(available, context.CanAct && (aimMode == CeAimMode.None || CeDetector.Api.CanFire(verb)) && verb.Available());
-            w.Linear(range, verb.EffectiveRange);
-            w.Linear(minRange, verb.verbProps.EffectiveMinRange(LocalTargetInfo.Invalid, pawn));
+            w.Flag(available, isAvailable);
+            w.Linear(range, effRange);
+            w.Linear(minRange, effMinRange);
             w.Ticks(warmup, verbSlot.Melee ? PawnReader.WarmupTicks(verb, pawn) : weapon.WarmupTicks);
-            w.Ticks(cooldown, verb.verbProps.AdjustedCooldownTicks(verb, pawn));
+            w.Ticks(cooldown, cooldownTicks);
             if (verbSlot.Melee)
             {
                 w.Linear(burstShots, 0f);

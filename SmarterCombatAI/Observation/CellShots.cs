@@ -1,4 +1,5 @@
 using RimWorld;
+using SmarterCombatAI.Control;
 using UnityEngine;
 using Verse;
 using Verse.AI;
@@ -32,7 +33,8 @@ namespace SmarterCombatAI.Observation
             public float EquipShort;
             public float EquipMedium;
             public float EquipLong;
-            private byte darknessFlags;
+            public float EffectiveRange;
+            public bool HasAnyDarknessOffset;
             private float darkOutLit;
             private float darkOutDark;
             private float darkInDark;
@@ -50,6 +52,9 @@ namespace SmarterCombatAI.Observation
                     IgnoreMaluses = verb.EquipmentSource != null
                         && verb.EquipmentSource.TryGetComp(out CompUniqueWeapon unique)
                         && unique.IgnoreAccuracyMaluses,
+                    EffectiveRange = CeDetector.CodeLoaded && CeDetector.Api != null
+                        ? CeDetector.Api.EffectiveRange(verb)
+                        : verb.EffectiveRange,
                 };
                 if (p.CanGoWild)
                 {
@@ -82,6 +87,15 @@ namespace SmarterCombatAI.Observation
                     p.EquipShort = eq != null ? eq.GetStatValue(StatDefOf.AccuracyShort) : props.accuracyShort;
                     p.EquipMedium = eq != null ? eq.GetStatValue(StatDefOf.AccuracyMedium) : props.accuracyMedium;
                     p.EquipLong = eq != null ? eq.GetStatValue(StatDefOf.AccuracyLong) : props.accuracyLong;
+                }
+
+                if (ModsConfig.IdeologyActive && caster != null)
+                {
+                    p.darkOutLit = caster.GetStatValue(StatDefOf.ShootingAccuracyOutdoorsLitOffset);
+                    p.darkOutDark = caster.GetStatValue(StatDefOf.ShootingAccuracyOutdoorsDarkOffset);
+                    p.darkInDark = caster.GetStatValue(StatDefOf.ShootingAccuracyIndoorsDarkOffset);
+                    p.darkInLit = caster.GetStatValue(StatDefOf.ShootingAccuracyIndoorsLitOffset);
+                    p.HasAnyDarknessOffset = p.darkOutLit != 0f || p.darkOutDark != 0f || p.darkInDark != 0f || p.darkInLit != 0f;
                 }
 
                 return p;
@@ -151,52 +165,28 @@ namespace SmarterCombatAI.Observation
 
             public float DarknessOffset(Thing target)
             {
-                if (!ModsConfig.IdeologyActive)
+                if (!HasAnyDarknessOffset)
                 {
                     return 0f;
                 }
 
                 if (DarknessCombatUtility.IsOutdoorsAndLit(target))
                 {
-                    if ((darknessFlags & 1) == 0)
-                    {
-                        darkOutLit = Caster.GetStatValue(StatDefOf.ShootingAccuracyOutdoorsLitOffset);
-                        darknessFlags |= 1;
-                    }
-
                     return darkOutLit;
                 }
 
                 if (DarknessCombatUtility.IsOutdoorsAndDark(target))
                 {
-                    if ((darknessFlags & 2) == 0)
-                    {
-                        darkOutDark = Caster.GetStatValue(StatDefOf.ShootingAccuracyOutdoorsDarkOffset);
-                        darknessFlags |= 2;
-                    }
-
                     return darkOutDark;
                 }
 
                 if (DarknessCombatUtility.IsIndoorsAndDark(target))
                 {
-                    if ((darknessFlags & 4) == 0)
-                    {
-                        darkInDark = Caster.GetStatValue(StatDefOf.ShootingAccuracyIndoorsDarkOffset);
-                        darknessFlags |= 4;
-                    }
-
                     return darkInDark;
                 }
 
                 if (DarknessCombatUtility.IsIndoorsAndLit(target))
                 {
-                    if ((darknessFlags & 8) == 0)
-                    {
-                        darkInLit = Caster.GetStatValue(StatDefOf.ShootingAccuracyIndoorsLitOffset);
-                        darknessFlags |= 8;
-                    }
-
                     return darkInLit;
                 }
 
@@ -212,7 +202,10 @@ namespace SmarterCombatAI.Observation
         public static float CurrentHitChance(Thing caster, Verb verb, Pawn target, float precomputedCover,
             ref ShooterProfile profile, in WeaponSummary weapon, bool hasWeaponSummary)
         {
-            if (verb == null || !verb.TryFindShootLineFromTo(verb.caster.Position, new LocalTargetInfo(target), out ShootLine line))
+            float effRange = profile.Initialized
+                ? profile.EffectiveRange
+                : (verb != null ? (CeDetector.CodeLoaded && CeDetector.Api != null ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange) : 0f);
+            if (verb == null || !TryFindShootLineFast(caster, verb, verb.caster.Position, new LocalTargetInfo(target), ignoreRange: false, sight: null, effRange, out ShootLine line))
             {
                 return 0f;
             }
@@ -231,10 +224,13 @@ namespace SmarterCombatAI.Observation
             chance = 0f;
             Map map = caster.Map;
             LocalTargetInfo placed = targetCell == target.Position ? new LocalTargetInfo(target) : new LocalTargetInfo(targetCell);
+            float effRange = profile.Initialized
+                ? profile.EffectiveRange
+                : (CeDetector.CodeLoaded && CeDetector.Api != null ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange);
             ShootLine line;
-            if (verb.verbProps.IsMeleeAttack || verb.EffectiveRange <= 1.42f)
+            if (verb.verbProps.IsMeleeAttack || effRange <= 1.42f)
             {
-                if (!verb.TryFindShootLineFromTo(casterCell, placed, out line))
+                if (!TryFindShootLineFast(caster, verb, casterCell, placed, ignoreRange: false, sight, effRange, out line))
                 {
                     return false;
                 }
@@ -242,8 +238,10 @@ namespace SmarterCombatAI.Observation
             else
             {
                 CellRect rect = placed.HasThing ? placed.Thing.OccupiedRect() : CellRect.SingleCell(placed.Cell);
-                if (verb.OutOfRange(casterCell, new LocalTargetInfo(target), rect)
-                    || !verb.TryFindShootLineFromTo(casterCell, placed, out line, ignoreRange: true))
+                float minRange = verb.verbProps.EffectiveMinRange(new LocalTargetInfo(target), caster);
+                float distSq = rect.ClosestDistSquaredTo(casterCell);
+                if (distSq > effRange * effRange || distSq < minRange * minRange
+                    || !TryFindShootLineFast(caster, verb, casterCell, placed, ignoreRange: true, sight, effRange, out line))
                 {
                     return false;
                 }
@@ -268,24 +266,64 @@ namespace SmarterCombatAI.Observation
             return true;
         }
 
+        private static bool TryFindShootLineFast(Thing caster, Verb verb, IntVec3 root, LocalTargetInfo target,
+            bool ignoreRange, SightCache sight, float effRange, out ShootLine line)
+        {
+            if (CeDetector.CodeLoaded && CeDetector.Api != null)
+            {
+                return CeDetector.Api.TryFindShootLine(verb, root, target, ignoreRange, out line);
+            }
+
+            // Vanilla zero-allocation path via MapGeometryMirror for 1x1 pawn/cell targets.
+            VerbProperties props = verb.verbProps;
+            if (caster is Pawn && !props.IsMeleeAttack && effRange > 1.42f && !props.mustCastOnOpenGround)
+            {
+                if (target.HasThing && target.Thing.Map != caster.Map)
+                {
+                    line = default;
+                    return false;
+                }
+
+                if (!ignoreRange)
+                {
+                    CellRect rect = target.HasThing ? target.Thing.OccupiedRect() : CellRect.SingleCell(target.Cell);
+                    float minRange = props.EffectiveMinRange(target, caster);
+                    float distSq = rect.ClosestDistSquaredTo(root);
+                    if (distSq > effRange * effRange || distSq < minRange * minRange)
+                    {
+                        line = new ShootLine(root, target.Cell);
+                        return false;
+                    }
+                }
+
+                if (!props.requireLineOfSight)
+                {
+                    line = new ShootLine(root, target.Cell);
+                    return true;
+                }
+
+                if (!target.HasThing || (target.Thing is Pawn && target.Thing.def.size.x == 1 && target.Thing.def.size.z == 1))
+                {
+                    MapGeometryMirror mirror = sight?.Mirror ?? MapGeometryMirror.For(caster.Map);
+                    if (mirror != null)
+                    {
+                        return mirror.TryFindVanillaPawnShootLine(root, target.Cell, target.HasThing, out line);
+                    }
+                }
+            }
+
+            return verb.TryFindShootLineFromTo(root, target, out line, ignoreRange);
+        }
+
         private static float ComputeChance(ref ShooterProfile profile, Map map, IntVec3 casterCell,
             Thing target, IntVec3 targetCell, in ShootLine line, float cover)
         {
             float distance = (targetCell - casterCell).LengthHorizontal;
             float shooter = profile.HitFactorFromShooter(distance);
             float equipment = profile.EquipmentHitChanceFactor(distance);
-            float gas = 1f;
-            if (!profile.IgnoreMaluses && map.gasGrid.CalculateGasEffects)
-            {
-                foreach (IntVec3 point in line.Points())
-                {
-                    if (point.AnyGas(map, GasType.BlindSmoke))
-                    {
-                        gas = 0.7f;
-                        break;
-                    }
-                }
-            }
+            float gas = !profile.IgnoreMaluses && MapGeometryMirror.HasBlindSmokeOnLine(map, line.Source, line.Dest)
+                ? 0.7f
+                : 1f;
 
             float weather = !profile.IgnoreMaluses && (!casterCell.Roofed(map) || !targetCell.Roofed(map))
                 ? map.weatherManager.CurWeatherAccuracyMultiplier

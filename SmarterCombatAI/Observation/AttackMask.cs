@@ -17,12 +17,85 @@ namespace SmarterCombatAI.Observation
     /// </summary>
     public static class AttackMask
     {
+        private const byte CeModeAimedBit = 1;
+        private const byte CeModeSnapshotBit = 2;
+        private const byte CeModeSuppressBit = 4;
+
         public static void Fill(DecisionContext context, Targets targets, ObservationFrame frame)
         {
+            Pawn pawn = context.Pawn;
+            if (!context.CanAct || pawn.stances.stunner.Stunned || pawn.WorkTagIsDisabled(WorkTags.Violent))
+            {
+                return;
+            }
+
             ActionLayout layout = frame.Schema.Actions;
             int verbs = layout.VerbSlots.Count;
             byte[] mask = frame.ActionMask;
             IReadOnlyList<TargetSlotRange> ranges = layout.AttackTargetSlots;
+
+            // Hoist per-decision slot lookups and CE aim-mode masks outside the target loop so CE
+            // evaluates AimedShot / Snapshot / SuppressFire in a single ballistic pass per target.
+            bool hasArea = BrainControl.TryGetAllowedArea(pawn, out IntVec3 areaCenter, out float areaRadius);
+            bool ceModes = verbs == CeAimModes.Slots.Count;
+            VerbSlot primary = context.Primary;
+            VerbSlot melee = context.Melee;
+            int aimedCol = -1, snapshotCol = -1, suppressCol = -1, meleeCol = -1;
+            byte ceRequestedMask = 0;
+            bool ceCanDamageZeroFill = false;
+            bool vanillaPrimaryAvail = false;
+
+            if (ceModes)
+            {
+                for (int v = 0; v < verbs; v++)
+                {
+                    string name = layout.VerbSlots[v];
+                    if (name == "melee")
+                    {
+                        meleeCol = v;
+                    }
+                    else
+                    {
+                        CeAimMode mode = CeAimModes.OfSlot(name);
+                        if (mode == CeAimMode.AimedShot)
+                        {
+                            aimedCol = v;
+                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeAimedBit;
+                        }
+                        else if (mode == CeAimMode.Snapshot)
+                        {
+                            snapshotCol = v;
+                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeSnapshotBit;
+                        }
+                        else if (mode == CeAimMode.SuppressFire)
+                        {
+                            suppressCol = v;
+                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeSuppressBit;
+                        }
+                    }
+                }
+
+                if (ceRequestedMask != 0)
+                {
+                    if (!CeDetector.Api.CanFire(primary.Verb) || !primary.Verb.Available())
+                    {
+                        ceRequestedMask = 0;
+                    }
+                    else
+                    {
+                        ceCanDamageZeroFill = CeDetector.Api.CanDamageZeroFill(primary.Verb);
+                    }
+                }
+            }
+            else if (primary.Present && !primary.Melee)
+            {
+                vanillaPrimaryAvail = primary.Verb.Available();
+            }
+
+            TraverseParms meleeParms = melee.Present
+                ? TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false)
+                : default;
+
             for (int r = 0; r < ranges.Count; r++)
             {
                 TargetSlotRange range = ranges[r];
@@ -30,11 +103,58 @@ namespace SmarterCombatAI.Observation
                 for (int row = 0; row < rows && row < range.Rows; row++)
                 {
                     LocalTargetInfo target = TargetOf(range.Family, row, context, targets);
-                    for (int v = 0; v < verbs; v++)
+                    int rowBase = layout.AttackOffset + (range.FirstSlot + row) * verbs;
+
+                    if (ceModes)
                     {
-                        string name = layout.VerbSlots[v];
-                        bool legal = Legal(context, target, context.SlotNamed(name), CeAimModes.OfSlot(name));
-                        mask[layout.AttackOffset + (range.FirstSlot + row) * verbs + v] = legal ? (byte)1 : (byte)0;
+                        if (ceRequestedMask != 0 && TargetAllowedBase(context, target, melee: false, hasArea, areaCenter, areaRadius)
+                            && (target.HasThing || primary.CanTargetLocations))
+                        {
+                            bool zeroFillBlocked = target.HasThing && !(target.Thing is Pawn)
+                                && target.Thing.def.Fillage == FillCategory.None && !ceCanDamageZeroFill;
+                            if (!zeroFillBlocked)
+                            {
+                                byte allowed = CeDetector.Api.CanHitModes(primary.Verb, pawn.Position, target, ceRequestedMask);
+                                if (aimedCol >= 0) mask[rowBase + aimedCol] = (allowed & CeModeAimedBit) != 0 ? (byte)1 : (byte)0;
+                                if (snapshotCol >= 0) mask[rowBase + snapshotCol] = (allowed & CeModeSnapshotBit) != 0 ? (byte)1 : (byte)0;
+                                if (suppressCol >= 0) mask[rowBase + suppressCol] = (allowed & CeModeSuppressBit) != 0 ? (byte)1 : (byte)0;
+                            }
+                        }
+
+                        if (meleeCol >= 0 && melee.Present && target.HasThing
+                            && TargetAllowedBase(context, target, melee: true, hasArea, areaCenter, areaRadius))
+                        {
+                            bool canMelee = FloodTouches(context, target.Thing)
+                                || context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms);
+                            mask[rowBase + meleeCol] = canMelee ? (byte)1 : (byte)0;
+                        }
+                    }
+                    else
+                    {
+                        for (int v = 0; v < verbs; v++)
+                        {
+                            string name = layout.VerbSlots[v];
+                            VerbSlot slot = context.SlotNamed(name);
+                            if (!slot.Present || !TargetAllowedBase(context, target, slot.Melee, hasArea, areaCenter, areaRadius)
+                                || (!target.HasThing && !slot.CanTargetLocations))
+                            {
+                                continue;
+                            }
+
+                            bool legal;
+                            if (slot.Melee)
+                            {
+                                legal = FloodTouches(context, target.Thing)
+                                    || context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms);
+                            }
+                            else
+                            {
+                                legal = (slot.Verb == primary.Verb ? vanillaPrimaryAvail : slot.Verb.Available())
+                                    && slot.Verb.CanHitTargetFrom(pawn.Position, target);
+                            }
+
+                            mask[rowBase + v] = legal ? (byte)1 : (byte)0;
+                        }
                     }
                 }
             }
@@ -122,11 +242,27 @@ namespace SmarterCombatAI.Observation
         private static bool TargetAllowed(DecisionContext context, LocalTargetInfo target, bool melee)
         {
             Pawn pawn = context.Pawn;
-            if (!context.CanAct || pawn.stances.stunner.Stunned || !target.IsValid)
+            if (!context.CanAct || pawn.stances.stunner.Stunned)
             {
                 return false;
             }
 
+            IntVec3 center = default;
+            float radius = 0f;
+            bool hasArea = melee && BrainControl.TryGetAllowedArea(pawn, out center, out radius);
+
+            return TargetAllowedBase(context, target, melee, hasArea, center, radius);
+        }
+
+        private static bool TargetAllowedBase(DecisionContext context, LocalTargetInfo target, bool melee,
+            bool hasArea, IntVec3 areaCenter, float areaRadius)
+        {
+            if (!target.IsValid)
+            {
+                return false;
+            }
+
+            Pawn pawn = context.Pawn;
             Thing thing = target.Thing;
             if (thing != null)
             {
@@ -155,7 +291,7 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            return !melee || !BrainControl.TryGetAllowedArea(pawn, out IntVec3 center, out float radius) || target.Cell.InHorDistOf(center, radius);
+            return !melee || !hasArea || target.Cell.InHorDistOf(areaCenter, areaRadius);
         }
 
         // rwsim flood_touches: a cell the travel flood reached touches the thing (one of its cells or a

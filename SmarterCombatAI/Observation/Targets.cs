@@ -71,7 +71,7 @@ namespace SmarterCombatAI.Observation
         private Map pathBlockerMap;
         private int pathBlockerGeomVersion = -1;
 
-        private const int PathBlockerTtlTicks = 15;
+        private const int PathBlockerTtlTicks = 600;
 
         private readonly struct PathBlockerKey : IEquatable<PathBlockerKey>
         {
@@ -356,8 +356,8 @@ namespace SmarterCombatAI.Observation
             }
 
             bool useCache = !LiveCombatReplay.Enabled;
-            int geomVer = SightCache.GeometryVersion;
-            if (useCache && (pathBlockerMap != map || pathBlockerGeomVersion != geomVer || pathBlockerCache.Count > 512))
+            int geomVer = MapGeometryMirror.For(map).PathEdificeVersion;
+            if (useCache && (pathBlockerMap != map || pathBlockerGeomVersion != geomVer || pathBlockerCache.Count > 2048))
             {
                 pathBlockerCache.Clear();
                 pathBlockerMap = map;
@@ -366,8 +366,6 @@ namespace SmarterCombatAI.Observation
 
             int tick = context.Tick;
             int factionId = pawn.Faction?.loadID ?? -1;
-            int bucketX = pawn.Position.x >> 3;
-            int bucketZ = pawn.Position.z >> 3;
             TraverseParms parms = TraverseParms.For(pawn, Danger.Deadly, TraverseMode.PassAllDestroyableThings);
             for (int i = 0; i < context.Objectives.Count; i++)
             {
@@ -382,6 +380,10 @@ namespace SmarterCombatAI.Observation
                 bool hit = false;
                 if (useCache)
                 {
+                    int distSq = (pawn.Position - objective).LengthHorizontalSquared;
+                    int shift = distSq > 1024 ? 4 : 3;
+                    int bucketX = (pawn.Position.x >> shift) | (shift << 16);
+                    int bucketZ = pawn.Position.z >> shift;
                     key = new PathBlockerKey(bucketX, bucketZ, factionId, map.cellIndices.CellToIndex(objective));
                     if (pathBlockerCache.TryGetValue(key, out PathBlockerEntry entry)
                         && tick >= entry.Tick && tick - entry.Tick < PathBlockerTtlTicks

@@ -338,15 +338,25 @@ namespace SmarterCombatAI.Observation.Families
             if (context.Primary.Present && !context.Primary.Melee)
             {
                 ref PawnSnapshot selfSnap = ref builder.PawnCache.Get(pawn, builder, isSelf: true);
+                bool wasInit = selfSnap.ShotProfile.Initialized;
                 mine = CellShots.CurrentHitChance(pawn, context.Primary.Verb, enemy, theirCov,
                     ref selfSnap.ShotProfile, builder.MyWeapon, useWeaponAcc);
+                if (!wasInit && selfSnap.ShotProfile.Initialized)
+                {
+                    builder.PawnCache.StoreShotProfile(pawn, in selfSnap.ShotProfile);
+                }
             }
 
             float theirs = 0f;
             if (theirVerb != null && theirWeapon.Ranged)
             {
+                bool wasInit = snap.ShotProfile.Initialized;
                 theirs = CellShots.CurrentHitChance(enemy, theirVerb, pawn, myCov,
                     ref snap.ShotProfile, theirWeapon, useWeaponAcc);
+                if (!wasInit && snap.ShotProfile.Initialized)
+                {
+                    builder.PawnCache.StoreShotProfile(enemy, in snap.ShotProfile);
+                }
             }
 
             w.Linear(myHitChance, mine);
@@ -371,9 +381,8 @@ namespace SmarterCombatAI.Observation.Families
             w.Flag(allyInLineOfFire, lineOfFire.HasStandingTeammate(context, enemy));
             if (builder.UsesCombatExtended)
             {
-                CePenetration theirPenetration = CeDetector.Api.Penetration(theirVerb ?? DecisionContext.FirstMeleeVerb(enemy));
                 var againstThem = snap.CeArmor.DamageShares(myPenetration);
-                var againstMe = builder.MyCeArmor.DamageShares(theirPenetration);
+                var againstMe = builder.MyCeArmor.DamageShares(snap.CePenetration);
                 w.Linear(penetrateThemSharp, againstThem.Sharp);
                 w.Linear(penetrateThemBlunt, againstThem.Blunt);
                 w.Linear(penetrateMeSharp, againstMe.Sharp);
@@ -382,7 +391,14 @@ namespace SmarterCombatAI.Observation.Families
 
             w.Flag(canShootNow, AttackMask.AllowsPrimary(builder.Frame, "enemy", row));
             w.Flag(canMeleeNow, AttackMask.Allows(builder.Frame, "enemy", row, "melee"));
-            bool enemySeesMe = enemy.Position.CanBeSeenOver(map) && pawn.Position.CanBeSeenOver(map)
+            MapGeometryMirror mirror = builder.Sight.Mirror;
+            bool enemyCanSeeOver = mirror != null
+                ? mirror.CanSeeOver[enemy.Position.z * mirror.SizeX + enemy.Position.x] != 0
+                : enemy.Position.CanBeSeenOver(map);
+            bool selfCanSeeOver = mirror != null
+                ? mirror.CanSeeOver[pawn.Position.z * mirror.SizeX + pawn.Position.x] != 0
+                : pawn.Position.CanBeSeenOver(map);
+            bool enemySeesMe = enemyCanSeeOver && selfCanSeeOver
                 ? builder.Sight.SeesFrom(enemy.Position, pawn.Position)
                 : enemy.CanSee(pawn);
             w.Flag(seesMe, enemySeesMe);
@@ -421,10 +437,45 @@ namespace SmarterCombatAI.Observation.Families
 
             public bool HasStandingTeammate(DecisionContext decision, Pawn enemy)
             {
+                List<Pawn> mates = decision.Teammates;
+                int mateCount = mates.Count;
+                if (mateCount == 0)
+                {
+                    return false;
+                }
+
+                IntVec3 s = decision.Pawn.Position;
+                IntVec3 e = enemy.Position;
+                int minX = s.x < e.x ? s.x : e.x;
+                int maxX = s.x > e.x ? s.x : e.x;
+                int minZ = s.z < e.z ? s.z : e.z;
+                int maxZ = s.z > e.z ? s.z : e.z;
+                bool anyInBox = false;
+                for (int i = 0; i < mateCount; i++)
+                {
+                    Pawn mate = mates[i];
+                    if (mate.Downed)
+                    {
+                        continue;
+                    }
+
+                    IntVec3 mp = mate.Position;
+                    if (mp.x >= minX && mp.x <= maxX && mp.z >= minZ && mp.z <= maxZ && mp != s && mp != e)
+                    {
+                        anyInBox = true;
+                        break;
+                    }
+                }
+
+                if (!anyInBox)
+                {
+                    return false;
+                }
+
                 context = decision;
-                start = decision.Pawn.Position;
-                end = enemy.Position;
-                origin = start.ToVector3Shifted();
+                start = s;
+                end = e;
+                origin = s.ToVector3Shifted();
                 found = false;
                 GenSight.PointsOnLineOfSight(start, end, visit);
                 context = null;

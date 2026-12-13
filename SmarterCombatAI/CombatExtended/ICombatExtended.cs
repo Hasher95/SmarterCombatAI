@@ -12,6 +12,7 @@ namespace SmarterCombatAI.CombatExtended
     {
         CePawnValues PawnState(Pawn pawn, Verb primary, bool self, in ArmorRatings armor);
         ArmorRatings ReadArmor(Pawn pawn, IReadOnlyList<Apparel> worn, CeArmorProfile profile);
+        int WeaponCacheKey(Pawn pawn, Verb primary);
         CePenetration Penetration(Verb verb);
         CeVerbValues VerbState(Pawn pawn, Verb verb);
         WeaponSummary Weapon(Verb verb, WeaponSummary values);
@@ -23,6 +24,11 @@ namespace SmarterCombatAI.CombatExtended
         bool CanFire(Verb verb);
         bool CanDamageZeroFill(Verb verb);
         bool CanHit(Verb verb, CeAimMode mode, IntVec3 origin, LocalTargetInfo target);
+        byte CanHitModes(Verb verb, IntVec3 origin, LocalTargetInfo target, byte requestedMask);
+        bool CanHitTargetFrom(Verb verb, IntVec3 origin, LocalTargetInfo target);
+        bool TryFindShootLine(Verb verb, IntVec3 root, LocalTargetInfo target, bool ignoreRange, out ShootLine line);
+        float EffectiveRange(Verb verb);
+        int CountReadyAmmo(Pawn pawn);
         bool ApplyMode(Verb verb, CeAimMode mode);
 
         void PrepareDemoLoadout(Pawn pawn);

@@ -32,7 +32,8 @@ namespace SmarterCombatAI.Observation
         private readonly List<Scored> scored = new List<Scored>();
         private readonly List<Pawn> allies = new List<Pawn>();
         private readonly HashSet<int> seenGearCells = new HashSet<int>();
-        private readonly Dictionary<ApparelUpgradeKey, bool> apparelUpgradeMemo = new Dictionary<ApparelUpgradeKey, bool>();
+        private readonly Dictionary<ApparelUpgradeKey, GearValues> apparelGearMemo = new Dictionary<ApparelUpgradeKey, GearValues>();
+        private readonly Dictionary<int, GearValues> cellGearCache = new Dictionary<int, GearValues>();
 
         private readonly struct ApparelUpgradeKey : IEquatable<ApparelUpgradeKey>
         {
@@ -105,8 +106,10 @@ namespace SmarterCombatAI.Observation
             if (supportsGear)
             {
                 gearBefore = builder.MyArmor;
+                cellGearCache.Clear();
             }
             sight.Sync(map, context.Tick);
+            sight.Mirror?.SyncStandingPawns(context.Tick, force: !builder.PawnCache.BatchActive);
             lists.Clear();
             standing.Clear();
             threats.Clear();
@@ -131,7 +134,8 @@ namespace SmarterCombatAI.Observation
                     && StructureFamily.TurretCanFire(turret))
                 {
                     Verb verb = turret.AttackVerb;
-                    turrets.Add(new TurretArc { Turret = turret, Relation = structure.Relation, Verb = verb, Range = verb.EffectiveRange });
+                    float range = combatExtended ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
+                    turrets.Add(new TurretArc { Turret = turret, Relation = structure.Relation, Verb = verb, Range = range });
                 }
             }
 
@@ -247,6 +251,14 @@ namespace SmarterCombatAI.Observation
         // A standing pawn other than the deciding one stands on the cell.
         private bool Occupied(IntVec3 cell)
         {
+            MapGeometryMirror mirror = sight.Mirror;
+            if (mirror != null && (uint)cell.x < (uint)mirror.SizeX && (uint)cell.z < (uint)mirror.SizeZ)
+            {
+                int idx = cell.z * mirror.SizeX + cell.x;
+                byte cnt = mirror.StandingPawnCount[idx];
+                return cnt > 1 || (cnt == 1 && mirror.StandingPawnId[idx] != me.thingIDNumber);
+            }
+
             List<Thing> things = cell.GetThingList(map);
             for (int i = 0; i < things.Count; i++)
             {
@@ -259,7 +271,33 @@ namespace SmarterCombatAI.Observation
             return false;
         }
 
-        private bool FreeStandable(IntVec3 cell) => cell.InBounds(map) && cell.Standable(map) && !Occupied(cell);
+        private bool FreeStandable(IntVec3 cell)
+        {
+            MapGeometryMirror mirror = sight.Mirror;
+            if (mirror != null)
+            {
+                if ((uint)cell.x >= (uint)mirror.SizeX || (uint)cell.z >= (uint)mirror.SizeZ)
+                {
+                    return false;
+                }
+
+                int idx = cell.z * mirror.SizeX + cell.x;
+                if (mirror.NonStandableStatic[idx] != 0)
+                {
+                    return false;
+                }
+
+                byte cnt = mirror.StandingPawnCount[idx];
+                if (cnt > 1 || (cnt == 1 && mirror.StandingPawnId[idx] != me.thingIDNumber))
+                {
+                    return false;
+                }
+
+                return map.pathing.Normal.pathGrid.WalkableFast(idx);
+            }
+
+            return cell.InBounds(map) && cell.Standable(map) && !Occupied(cell);
+        }
 
         // The free standable cell nearest the cell within two cells (GenRadial order), or invalid.
         private IntVec3 Snap(IntVec3 cell)
@@ -638,7 +676,7 @@ namespace SmarterCombatAI.Observation
 
             scored.Clear();
             seenGearCells.Clear();
-            apparelUpgradeMemo.Clear();
+            apparelGearMemo.Clear();
             int order = 0;
             List<Thing> apparel = map.listerThings.ThingsInGroup(ThingRequestGroup.Apparel);
             for (int i = 0; i < apparel.Count; i++)
@@ -655,28 +693,29 @@ namespace SmarterCombatAI.Observation
                     continue;
                 }
 
-                bool upgrade;
+                GearValues described;
                 Apparel first = GearOrders.ApparelAt(map, cell);
                 if (first != null && !CompBiocodable.IsBiocoded(first))
                 {
                     QualityCategory quality = first.TryGetQuality(out QualityCategory q) ? q : QualityCategory.Normal;
-                    int hpBucket = combatExtended ? first.HitPoints * 20 / Math.Max(1, first.MaxHitPoints) : 0;
+                    int hpBucket = combatExtended ? first.HitPoints : 0;
                     var key = new ApparelUpgradeKey(first.def, first.Stuff, quality, hpBucket);
-                    if (!apparelUpgradeMemo.TryGetValue(key, out upgrade))
+                    if (!apparelGearMemo.TryGetValue(key, out described))
                     {
-                        upgrade = GearOrders.Describe(me, cell, combatExtended, gearBefore).Upgrade;
-                        apparelUpgradeMemo[key] = upgrade;
+                        described = GearOrders.Describe(me, cell, combatExtended, gearBefore);
+                        apparelGearMemo[key] = described;
                     }
                 }
                 else
                 {
-                    upgrade = GearOrders.Describe(me, cell, combatExtended, gearBefore).Upgrade;
+                    described = GearOrders.Describe(me, cell, combatExtended, gearBefore);
                 }
 
+                cellGearCache[cellIdx] = described;
                 scored.Add(new Scored
                 {
                     Cell = cell,
-                    Primary = upgrade ? 0f : 1f,
+                    Primary = described.Upgrade ? 0f : 1f,
                     Secondary = cell.DistanceToSquared(me.Position),
                     Order = order++,
                 });
@@ -698,6 +737,7 @@ namespace SmarterCombatAI.Observation
                 }
 
                 GearValues gear = GearOrders.Describe(me, stand.Position, combatExtended, gearBefore);
+                cellGearCache[map.cellIndices.CellToIndex(stand.Position)] = gear;
                 scored.Add(new Scored
                 {
                     Cell = stand.Position,
@@ -748,7 +788,10 @@ namespace SmarterCombatAI.Observation
 
             if (supportsGear)
             {
-                v.Gear = GearOrders.Describe(me, cell, combatExtended, gearBefore);
+                int cellIdx = map.cellIndices.CellToIndex(cell);
+                v.Gear = cellGearCache.TryGetValue(cellIdx, out GearValues cachedGear)
+                    ? cachedGear
+                    : GearOrders.Describe(me, cell, combatExtended, gearBefore);
             }
 
             v.TravelTicks = ctx.TravelTicks(cell);
@@ -803,7 +846,15 @@ namespace SmarterCombatAI.Observation
             v.InSmoke = map.gasGrid.CalculateGasEffects && cell.AnyGas(map, GasType.BlindSmoke);
             foreach (TurretArc turret in turrets)
             {
-                if (cell.DistanceTo(turret.Turret.Position) > turret.Range || !turret.Verb.CanHitTargetFrom(turret.Turret.Position, cell))
+                if (cell.DistanceTo(turret.Turret.Position) > turret.Range)
+                {
+                    continue;
+                }
+
+                bool inArc = combatExtended
+                    ? CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Turret.Position, cell)
+                    : turret.Verb.CanHitTargetFrom(turret.Turret.Position, cell);
+                if (!inArc)
                 {
                     continue;
                 }

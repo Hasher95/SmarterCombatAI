@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
@@ -24,22 +25,28 @@ namespace SmarterCombatAI.Observation
         private readonly SightCache sight;
 
         // The pool: every candidate cell the generators may propose, in map index order.
-        private readonly List<PoolCell> pool = new List<PoolCell>();
-        private readonly List<int> nearPoolIndices = new List<int>(512);
-        private float[] poolCover = new float[CandidateGenerators.Threats * 256];
-        private int[] poolIndex = new int[0];
+        private readonly List<PrepPoolCell> ownPool = new List<PrepPoolCell>();
+        private readonly List<int> ownNearPoolIndices = new List<int>(512);
+        private float[] ownPoolCover = new float[CandidateGenerators.Threats * 256];
+        private int[] ownPoolIndex = new int[0];
         private int[] poolCellIndices = new int[256];
         private int poolCellCount;
         private bool poolBuilt;
 
+        // Active references pointing either to own* buffers (sync) or PrepWorkerSlot buffers (zero-copy worker handoff).
+        private List<PrepPoolCell> pool;
+        private List<int> nearPoolIndices;
+        private float[] poolCover;
+        private int[] poolIndex;
+        private List<int>[] ranked;
+
         private readonly List<Threat> threats = new List<Threat>(CandidateGenerators.Threats);
-        private readonly CellShots.ShooterProfile[] threatShotProfiles = new CellShots.ShooterProfile[CandidateGenerators.Threats];
-        private readonly HashSet<IntVec3> activeReservedCells = new HashSet<IntVec3>();
+        private readonly HashSet<int> breachSeen = new HashSet<int>();
         private readonly List<MeleeFight> fights = new List<MeleeFight>();
         private readonly List<TurretArc> turrets = new List<TurretArc>();
         private readonly List<IntVec3> crossfireRefs = new List<IntVec3>();
         private readonly List<Pawn> standing = new List<Pawn>();
-        private readonly List<int>[] ranked = new List<int>[CandidateGenerators.Count];
+        private readonly List<int>[] ownRanked = new List<int>[CandidateGenerators.Count];
         private readonly RankedCells ranker = new RankedCells();
         private readonly List<ScoredPool>[] breachKinds = { new List<ScoredPool>(), new List<ScoredPool>(), new List<ScoredPool>() };
         private readonly List<CandidatePick> picks = new List<CandidatePick>(32);
@@ -61,15 +68,23 @@ namespace SmarterCombatAI.Observation
         private Pawn crossfireTarget;
         private float crossfireReach;
         private float crossfireMinReach;
+        private float supportRange;
+        private bool meOneByOne;
 
         public CandidateStage(SchemaBinding binding, SightCache sight)
         {
             fields = new CandidateFields(binding);
             this.sight = sight;
-            for (int g = 0; g < ranked.Length; g++)
+            for (int g = 0; g < ownRanked.Length; g++)
             {
-                ranked[g] = new List<int>(12);
+                ownRanked[g] = new List<int>(12);
             }
+
+            pool = ownPool;
+            nearPoolIndices = ownNearPoolIndices;
+            poolCover = ownPoolCover;
+            poolIndex = ownPoolIndex;
+            ranked = ownRanked;
         }
 
         /// <summary>
@@ -77,7 +92,7 @@ namespace SmarterCombatAI.Observation
         /// builder's pawn: none for a pawn off the map, only row 0 for a pawn that cannot act. Reads
         /// the builder's context, targets and weapon summary.
         /// </summary>
-        public void Build(ObservationBuilder builder)
+        public void Build(ObservationBuilder builder, PrepWorkerSlot prep = null)
         {
             DecisionContext context = builder.Context;
             ObservationFrame frame = builder.Frame;
@@ -94,6 +109,8 @@ namespace SmarterCombatAI.Observation
             }
 
             sight.Sync(map, context.Tick);
+            sight.Mirror?.SyncStandingPawns(context.Tick, force: !builder.PawnCache.BatchActive);
+            meOneByOne = me.def.size.x == 1 && me.def.size.z == 1;
             ranged = context.Primary.Present ? context.Primary.Verb : null;
             hasArea = BrainControl.TryGetAllowedArea(me, out areaCenter, out areaRadius);
             structureIndex.Clear();
@@ -102,6 +119,11 @@ namespace SmarterCombatAI.Observation
                 structureIndex[targets.Structures[i].Thing] = i;
             }
 
+            pool = ownPool;
+            nearPoolIndices = ownNearPoolIndices;
+            poolCover = ownPoolCover;
+            poolIndex = ownPoolIndex;
+            ranked = ownRanked;
             pool.Clear();
             nearPoolIndices.Clear();
             poolBuilt = false;
@@ -111,8 +133,6 @@ namespace SmarterCombatAI.Observation
             }
 
             CollectThreats();
-            Array.Clear(threatShotProfiles, 0, threats.Count);
-            CollectActiveReservations();
             CollectTurrets();
             fights.Clear();
             crossfireTarget = null;
@@ -135,19 +155,111 @@ namespace SmarterCombatAI.Observation
             });
             if (context.CanAct)
             {
-                BuildPool();
-                picks[0] = new CandidatePick { Pool = PoolOf(me.Position), Generator = CandidateGenerator.Current, Generators = picks[0].Generators };
-                Cover();
-                FiringLine();
-                Peek();
-                Kite();
-                Support();
-                Crossfire();
-                Breach();
-                Retreat();
-                Guard();
-                Objective();
-                Random();
+                CollectFights();
+                CollectCrossfire();
+                CollectGuarded();
+
+                if (CanAdoptPreparedPool(prep))
+                {
+                    pool = prep.Pool;
+                    nearPoolIndices = prep.NearPoolIndices;
+                    poolCover = prep.PoolCover;
+                    poolIndex = prep.PoolIndex;
+                    ranked = prep.Ranked;
+                    poolBuilt = true;
+                    picks[0] = new CandidatePick { Pool = PoolOf(me.Position), Generator = CandidateGenerator.Current, Generators = picks[0].Generators };
+
+                    // Independent per-generator adoption: Pool hits ~95%, Objective ~99.9%, Threat gens ~80%.
+                    bool threatsMatch = PreparedThreatsMatch(prep);
+                    if (!threatsMatch)
+                    {
+                        // Refresh SeenBy & PoolCover only on near pool cells (~1,200) without re-running BuildPool (30,000 cells).
+                        for (int n = 0; n < nearPoolIndices.Count; n++)
+                        {
+                            int pi = nearPoolIndices[n];
+                            PrepPoolCell pc = pool[pi];
+                            pc.SeenBy = ViewOf(pc.Cell, pi);
+                            pool[pi] = pc;
+                        }
+
+                        ranked[(int)CandidateGenerator.Cover].Clear();
+                        ranked[(int)CandidateGenerator.FiringLine].Clear();
+                        ranked[(int)CandidateGenerator.Peek].Clear();
+                        ranked[(int)CandidateGenerator.Kite].Clear();
+                        ranked[(int)CandidateGenerator.Retreat].Clear();
+                        Cover();
+                        FiringLine();
+                        Peek();
+                        Kite();
+                        Retreat();
+                    }
+
+                    if (!PreparedFightsMatch(prep))
+                    {
+                        ranked[(int)CandidateGenerator.Support].Clear();
+                        if (fights.Count > 0)
+                        {
+                            supportRange = currentBuilder.UsesCombatExtended ? CeDetector.Api.EffectiveRange(ranged) : ranged.EffectiveRange;
+                            Rank(CandidateGenerator.Support, true);
+                        }
+                    }
+
+                    if (!PreparedCrossfireMatch(prep))
+                    {
+                        ranked[(int)CandidateGenerator.Crossfire].Clear();
+                        if (crossfireTarget != null)
+                        {
+                            Rank(CandidateGenerator.Crossfire, true);
+                        }
+                    }
+
+                    if (!PreparedGuardedMatch(prep))
+                    {
+                        ranked[(int)CandidateGenerator.Guard].Clear();
+                        if (guarded.Count > 0)
+                        {
+                            Rank(CandidateGenerator.Guard, true);
+                        }
+                    }
+
+                    if (!PreparedObjectivesMatch(prep))
+                    {
+                        ranked[(int)CandidateGenerator.Objective].Clear();
+                        Objective();
+                    }
+
+                    ranked[(int)CandidateGenerator.Breach].Clear();
+                    ranked[(int)CandidateGenerator.Random].Clear();
+                    Breach();
+                    Random();
+                }
+                else
+                {
+                    BuildPool();
+                    picks[0] = new CandidatePick { Pool = PoolOf(me.Position), Generator = CandidateGenerator.Current, Generators = picks[0].Generators };
+                    Cover();
+                    FiringLine();
+                    Peek();
+                    Kite();
+                    if (fights.Count > 0)
+                    {
+                        supportRange = currentBuilder.UsesCombatExtended ? CeDetector.Api.EffectiveRange(ranged) : ranged.EffectiveRange;
+                        Rank(CandidateGenerator.Support, true);
+                    }
+                    if (crossfireTarget != null)
+                    {
+                        Rank(CandidateGenerator.Crossfire, true);
+                    }
+                    Breach();
+                    Retreat();
+                    if (guarded.Count > 0)
+                    {
+                        Rank(CandidateGenerator.Guard, true);
+                    }
+                    Objective();
+                    Random();
+                }
+
                 int rows = frame.Candidates.Capacity;
                 CandidateSelection.Select(ranked, context.Tier.MaxCandidates, rows, picks, next, taken,
                     BreathableRetreat());
@@ -163,6 +275,140 @@ namespace SmarterCombatAI.Observation
                 if (builder.Schema.Version >= 8 && PawnReader.InVacuum(map)) values.Vacuum = cell.GetVacuum(map);
                 fields.Write(frame.Candidates.Writer(row), values);
             }
+
+            // Release any borrowed PrepWorkerSlot references before returning.
+            pool = ownPool;
+            nearPoolIndices = ownNearPoolIndices;
+            poolCover = ownPoolCover;
+            poolIndex = ownPoolIndex;
+            ranked = ownRanked;
+        }
+
+        private bool CanAdoptPreparedPool(PrepWorkerSlot prep)
+        {
+            if (prep == null || !prep.CanAct || !prep.HasReached || prep.Map != map || prep.StartPos != me.Position)
+            {
+                return false;
+            }
+
+            return prep.HasArea == hasArea && (!hasArea || (prep.AreaCenter == areaCenter && prep.AreaRadius == areaRadius));
+        }
+
+        private bool PreparedThreatsMatch(PrepWorkerSlot prep)
+        {
+            if (prep.HasRanged != (ranged != null) || prep.ThreatCount != threats.Count
+                || (ranged != null && Math.Abs(prep.WeaponRange - myWeapon.Range) > 1e-4f))
+            {
+                return false;
+            }
+
+            for (int k = 0; k < threats.Count; k++)
+            {
+                if (prep.Threats[k].Pos != threats[k].Pos)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool PreparedFightsMatch(PrepWorkerSlot prep)
+        {
+            if (prep.HasRanged != (ranged != null) || prep.Fights.Count != fights.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < fights.Count; i++)
+            {
+                if (prep.Fights[i].AllyPos != fights[i].Ally.Position || prep.Fights[i].EnemyPos != fights[i].Enemy.Position)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool PreparedCrossfireMatch(PrepWorkerSlot prep)
+        {
+            if (prep.HasRanged != (ranged != null))
+            {
+                return false;
+            }
+
+            bool hasCross = crossfireTarget != null;
+            if (prep.HasCrossfire != hasCross)
+            {
+                return false;
+            }
+
+            if (!hasCross)
+            {
+                return true;
+            }
+
+            if (prep.CrossfireTargetPos != crossfireTarget.Position || prep.CrossfireRefs.Count != crossfireRefs.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < crossfireRefs.Count; i++)
+            {
+                if (prep.CrossfireRefs[i] != crossfireRefs[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool PreparedGuardedMatch(PrepWorkerSlot prep)
+        {
+            if (prep.Guarded.Count != guarded.Count)
+            {
+                return false;
+            }
+
+            if (guarded.Count > 0)
+            {
+                bool prepHasThreat0 = prep.ThreatCount > 0;
+                bool liveHasThreat0 = threats.Count > 0;
+                if (prepHasThreat0 != liveHasThreat0 || (liveHasThreat0 && prep.Threats[0].Pos != threats[0].Pos))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < guarded.Count; i++)
+            {
+                if (prep.Guarded[i] != guarded[i].Position)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool PreparedObjectivesMatch(PrepWorkerSlot prep)
+        {
+            if (prep.Objectives.Count != ctx.Objectives.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < ctx.Objectives.Count; i++)
+            {
+                if (prep.Objectives[i] != ctx.Objectives[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private int BreathableRetreat()
@@ -180,6 +426,9 @@ namespace SmarterCombatAI.Observation
         private void CollectThreats()
         {
             threats.Clear();
+            bool ce = currentBuilder.UsesCombatExtended;
+            float myRangedRange = ranged != null ? (ce ? CeDetector.Api.EffectiveRange(ranged) : ranged.EffectiveRange) : 0f;
+            float myRangedRangeSq = myRangedRange * myRangedRange;
             foreach (Pawn enemy in ctx.Enemies)
             {
                 if (enemy.Downed)
@@ -192,19 +441,29 @@ namespace SmarterCombatAI.Observation
                     break;
                 }
 
-                var threat = new Threat { Pawn = enemy, Range = 1.42f };
+                var threat = new Threat
+                {
+                    Pawn = enemy,
+                    Pos = enemy.Position,
+                    OneByOne = enemy.def.size.x == 1 && enemy.def.size.z == 1,
+                    Range = 1.42f,
+                    RangeSq = 1.42f * 1.42f,
+                };
                 Verb verb = enemy.equipment?.PrimaryEq?.PrimaryVerb;
                 if (verb != null && !verb.verbProps.IsMeleeAttack && verb.verbProps.LaunchesProjectile)
                 {
                     threat.Verb = verb;
-                    threat.Range = verb.EffectiveRange;
+                    threat.Range = ce ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
+                    threat.RangeSq = threat.Range * threat.Range;
                 }
 
                 if (ranged != null)
                 {
                     threat.HasMyVerb = true;
-                    threat.MyRange = ranged.EffectiveRange;
+                    threat.MyRange = myRangedRange;
+                    threat.MyRangeSq = myRangedRangeSq;
                     threat.MyMinRange = ranged.verbProps.EffectiveMinRange(enemy, me);
+                    threat.MyMinRangeSq = threat.MyMinRange * threat.MyMinRange;
                 }
 
                 threats.Add(threat);
@@ -214,6 +473,7 @@ namespace SmarterCombatAI.Observation
         private void CollectTurrets()
         {
             turrets.Clear();
+            bool ce = currentBuilder.UsesCombatExtended;
             foreach (StructureInfo structure in targets.Structures)
             {
                 if (!structure.Turret || structure.Relation == StructureRelation.Neutral || !(structure.Thing is Building_TurretGun turret)
@@ -223,24 +483,49 @@ namespace SmarterCombatAI.Observation
                 }
 
                 Verb verb = turret.AttackVerb;
-                turrets.Add(new TurretArc { Turret = turret, Relation = structure.Relation, Verb = verb, Range = verb.EffectiveRange });
+                float range = ce ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
+                float reachPlus2 = range + 2f;
+                turrets.Add(new TurretArc
+                {
+                    Turret = turret,
+                    Pos = turret.Position,
+                    Relation = structure.Relation,
+                    Verb = verb,
+                    Range = range,
+                    RangeSq = range * range,
+                    ReachPlus2Sq = reachPlus2 * reachPlus2,
+                });
             }
         }
 
         // The turret's attack verb can hit the cell from the turret (Verb.CanHitTargetFrom).
-        private static bool InArc(TurretArc turret, IntVec3 cell) =>
-            cell.DistanceTo(turret.Turret.Position) <= turret.Range && turret.Verb.CanHitTargetFrom(turret.Turret.Position, cell);
+        private bool InArc(TurretArc turret, IntVec3 cell)
+        {
+            int dx = cell.x - turret.Pos.x;
+            int dz = cell.z - turret.Pos.z;
+            if (dx * dx + dz * dz > turret.RangeSq)
+            {
+                return false;
+            }
+
+            if (currentBuilder.UsesCombatExtended)
+            {
+                return CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Pos, cell);
+            }
+
+            return turret.Verb.CanHitTargetFrom(turret.Pos, cell);
+        }
 
         private unsafe void BuildPool()
         {
             pool.Clear();
             int cells = map.cellIndices.NumGridCells;
-            if (poolIndex.Length != cells)
+            if (ownPoolIndex.Length != cells)
             {
-                poolIndex = new int[cells];
+                ownPoolIndex = new int[cells];
                 for (int i = 0; i < cells; i++)
                 {
-                    poolIndex[i] = -1;
+                    ownPoolIndex[i] = -1;
                 }
 
                 poolCellCount = 0;
@@ -249,11 +534,13 @@ namespace SmarterCombatAI.Observation
             {
                 for (int i = 0; i < poolCellCount; i++)
                 {
-                    poolIndex[poolCellIndices[i]] = -1;
+                    ownPoolIndex[poolCellIndices[i]] = -1;
                 }
 
                 poolCellCount = 0;
             }
+
+            poolIndex = ownPoolIndex;
 
             // Scan the travel flood's tight bounding box in natural z*sizeX + x order:
             // identical map-index order without Array.Sort or div/mod, reading grids via raw pointers.
@@ -276,54 +563,49 @@ namespace SmarterCombatAI.Observation
 
             int* pNormal = (int*)NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.Normal.pathGrid.Grid_Unsafe);
             int* pFence = (int*)NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.FenceBlocked.pathGrid.Grid_Unsafe);
-            ThingGrid thingGrid = map.thingGrid;
+            MapGeometryMirror mirror = sight.Mirror;
+            int myId = me.thingIDNumber;
+            int areaCenterX = areaCenter.x;
+            int areaCenterZ = areaCenter.z;
+            float areaRadiusSq = areaRadius * areaRadius;
 
             fixed (int* pCosts = costsArr)
+            fixed (byte* pNonStand = mirror.NonStandableStatic)
+            fixed (byte* pPawnCnt = mirror.StandingPawnCount)
+            fixed (int* pPawnId = mirror.StandingPawnId)
             {
                 for (int cz = minZ; cz <= maxZ; cz++)
                 {
                     int rowBase = cz * sizeX;
                     int dz = cz - meZ;
                     int dzSq = dz * dz;
+                    int adz = cz - areaCenterZ;
+                    int adzSq = adz * adz;
                     for (int cx = minX; cx <= maxX; cx++)
                     {
                         int index = rowBase + cx;
                         int ticks = pCosts[index];
-                        if (ticks < 0 || pNormal[index] >= 10000 || pFence[index] >= 10000)
+                        if (ticks < 0 || pNormal[index] >= 10000 || pFence[index] >= 10000 || pNonStand[index] != 0)
                         {
                             continue;
+                        }
+
+                        byte pawnCnt = pPawnCnt[index];
+                        if (pawnCnt > 1 || (pawnCnt == 1 && pPawnId[index] != myId))
+                        {
+                            continue;
+                        }
+
+                        if (hasArea)
+                        {
+                            int adx = cx - areaCenterX;
+                            if (adx * adx + adzSq > areaRadiusSq)
+                            {
+                                continue;
+                            }
                         }
 
                         var cell = new IntVec3(cx, 0, cz);
-                        if (hasArea && !cell.InHorDistOf(areaCenter, areaRadius))
-                        {
-                            continue;
-                        }
-
-                        List<Thing> things = thingGrid.ThingsListAtFast(index);
-                        int thingCount = things.Count;
-                        bool standable = true;
-                        Pawn occupant = null;
-                        for (int t = 0; t < thingCount; t++)
-                        {
-                            Thing thing = things[t];
-                            if (thing.def.passability != Traversability.Standable)
-                            {
-                                standable = false;
-                                break;
-                            }
-
-                            if (occupant == null && thing is Pawn p)
-                            {
-                                occupant = p;
-                            }
-                        }
-
-                        if (!standable || (occupant != null && occupant != me && !occupant.Downed))
-                        {
-                            continue;
-                        }
-
                         int at = pool.Count;
                         if (poolCellCount == poolCellIndices.Length)
                         {
@@ -333,7 +615,7 @@ namespace SmarterCombatAI.Observation
                         poolCellIndices[poolCellCount++] = index;
                         poolIndex[index] = at;
                         int dx = cx - meX;
-                        var entry = new PoolCell { Cell = cell, Travel = ticks };
+                        var entry = new PrepPoolCell { Cell = cell, Travel = ticks };
                         if (dx * dx + dzSq <= nearRadiusSq)
                         {
                             entry.Near = true;
@@ -356,13 +638,21 @@ namespace SmarterCombatAI.Observation
             int baseSlot = (at >= 0 ? at : pool.Count) * CandidateGenerators.Threats;
             if (poolCover.Length < baseSlot + CandidateGenerators.Threats * 2)
             {
-                Array.Resize(ref poolCover, Math.Max(poolCover.Length * 2, baseSlot + CandidateGenerators.Threats * 2));
+                if (ReferenceEquals(poolCover, ownPoolCover))
+                {
+                    Array.Resize(ref ownPoolCover, Math.Max(ownPoolCover.Length * 2, baseSlot + CandidateGenerators.Threats * 2));
+                    poolCover = ownPoolCover;
+                }
+                else
+                {
+                    Array.Resize(ref poolCover, Math.Max(poolCover.Length * 2, baseSlot + CandidateGenerators.Threats * 2));
+                }
             }
 
             byte seenBy = 0;
             for (int k = 0; k < threats.Count; k++)
             {
-                IntVec3 source = threats[k].Pawn.Position;
+                IntVec3 source = threats[k].Pos;
                 if (sight.SeesFrom(source, cell))
                 {
                     seenBy |= (byte)(1 << k);
@@ -414,7 +704,7 @@ namespace SmarterCombatAI.Observation
                 for (int n = 0; n < nearPoolIndices.Count; n++)
                 {
                     int i = nearPoolIndices[n];
-                    PoolCell cell = pool[i];
+                    PrepPoolCell cell = pool[i];
                     if (cell.Cell == mePos)
                     {
                         continue;
@@ -430,7 +720,7 @@ namespace SmarterCombatAI.Observation
             {
                 for (int i = 0; i < pool.Count; i++)
                 {
-                    PoolCell cell = pool[i];
+                    PrepPoolCell cell = pool[i];
                     if (cell.Cell == mePos)
                     {
                         continue;
@@ -573,18 +863,25 @@ namespace SmarterCombatAI.Observation
 
             float best = -1f;
             IntVec3 cell = pool[i].Cell;
+            MapGeometryMirror mirror = sight.Mirror;
+            int w = mirror.SizeX;
+            int h = mirror.SizeZ;
+            byte[] isDoor = mirror.IsDoor;
+            Building[] edifices = map.edificeGrid.InnerArray;
             for (int a = 0; a < 8; a++)
             {
-                IntVec3 step = cell + GenAdj.AdjacentCells[a];
-                if (!step.InBounds(map))
+                IntVec3 adj = GenAdj.AdjacentCells[a];
+                int sx = cell.x + adj.x;
+                int sz = cell.z + adj.z;
+                if ((uint)sx >= (uint)w || (uint)sz >= (uint)h)
                 {
                     continue;
                 }
 
+                int stepIdx = sz * w + sx;
                 int sees = 0;
                 bool throughDoor = false;
-                Building_Door door = step.GetDoor(map);
-                if (door != null)
+                if (isDoor[stepIdx] != 0 && edifices[stepIdx] is Building_Door door)
                 {
                     if (!door.PawnCanOpen(me))
                     {
@@ -592,9 +889,10 @@ namespace SmarterCombatAI.Observation
                     }
 
                     // Standing in the doorway opens the door: the line starts past it.
-                    foreach (Threat threat in threats)
+                    var step = new IntVec3(sx, 0, sz);
+                    for (int k = 0; k < threats.Count; k++)
                     {
-                        if (GenSight.LineOfSight(step, threat.Pawn.Position, map, skipFirstCell: true))
+                        if (sight.DirectLineOfSight(step, threats[k].Pos))
                         {
                             sees++;
                         }
@@ -604,13 +902,10 @@ namespace SmarterCombatAI.Observation
                 }
                 else
                 {
-                    int stepPool = PoolOf(step);
+                    int stepPool = poolIndex[stepIdx];
                     if (stepPool >= 0 && pool[stepPool].Near)
                     {
-                        for (int k = 0; k < threats.Count; k++)
-                        {
-                            sees += Seen(stepPool, k) ? 1 : 0;
-                        }
+                        sees = BitOperations.PopCount(pool[stepPool].SeenBy);
                     }
                 }
 
@@ -660,14 +955,14 @@ namespace SmarterCombatAI.Observation
 
         // ---- Support: behind a teammate fighting a threat in melee, where the pawn's shots cannot hit it.
 
-        private void Support()
+        private void CollectFights()
         {
+            fights.Clear();
             if (ranged == null)
             {
                 return;
             }
 
-            fights.Clear();
             foreach (Pawn ally in ctx.Teammates)
             {
                 if (ally.Downed)
@@ -703,11 +998,6 @@ namespace SmarterCombatAI.Observation
                     fights.Add(new MeleeFight { Ally = ally, Enemy = enemy });
                 }
             }
-
-            if (fights.Count > 0)
-            {
-                Rank(CandidateGenerator.Support, true);
-            }
         }
 
         private bool SupportScore(int i, out float score)
@@ -727,7 +1017,7 @@ namespace SmarterCombatAI.Observation
                     continue;
                 }
 
-                if (cell.DistanceTo(enemy) > ranged.EffectiveRange || !sight.SeesFrom(enemy, cell))
+                if (cell.DistanceTo(enemy) > supportRange || !sight.SeesFrom(enemy, cell))
                 {
                     continue;
                 }
@@ -742,8 +1032,10 @@ namespace SmarterCombatAI.Observation
         // ---- Crossfire: cells that see the enemy most teammates aim at, at the widest angle from
         // their firing lines (the pawn's own line when no teammate aims).
 
-        private void Crossfire()
+        private void CollectCrossfire()
         {
+            crossfireTarget = null;
+            crossfireRefs.Clear();
             Thing[] mateAims = currentBuilder.TeammateAims;
             int mateCount = ctx.Teammates.Count < mateAims.Length ? ctx.Teammates.Count : mateAims.Length;
             int bestCount = 0;
@@ -798,11 +1090,9 @@ namespace SmarterCombatAI.Observation
             {
                 // The verb's ranges against this target: an adjacent standing hostile is inside a
                 // projectile verb's minimum range.
-                crossfireReach = ranged.EffectiveRange;
+                crossfireReach = currentBuilder.UsesCombatExtended ? CeDetector.Api.EffectiveRange(ranged) : ranged.EffectiveRange;
                 crossfireMinReach = ranged.verbProps.EffectiveMinRange(crossfireTarget, me);
             }
-
-            Rank(CandidateGenerator.Crossfire, true);
         }
 
         private bool CrossfireScore(int i, out float score)
@@ -862,55 +1152,94 @@ namespace SmarterCombatAI.Observation
             }
 
             IntVec3 mePos = me.Position;
-            for (int n = 0; n < nearPoolIndices.Count; n++)
+            int w = map.Size.x;
+            int h = map.Size.z;
+            Building[] edifices = map.edificeGrid.InnerArray;
+
+            // 1. Breach kind 0: near pool cells cardinally adjacent to a path-blocking structure or hostile door.
+            // Scan the <=16 relevant structures directly instead of checking 4 neighbors on all ~1,200 near cells.
+            breachSeen.Clear();
+            List<StructureInfo> structures = targets.Structures;
+            for (int s = 0; s < structures.Count; s++)
             {
-                int i = nearPoolIndices[n];
-                PoolCell cell = pool[i];
-                if (cell.Cell == mePos)
+                StructureInfo structure = structures[s];
+                if (!structure.PathBlocker && !(structure.Door && structure.Relation == StructureRelation.Hostile))
                 {
                     continue;
                 }
 
-                for (int d = 0; d < 4; d++)
+                Thing thing = structure.Thing;
+                CellRect rect = thing.OccupiedRect();
+                int minX = Math.Max(0, rect.minX);
+                int maxX = Math.Min(w - 1, rect.maxX);
+                int minZ = Math.Max(0, rect.minZ);
+                int maxZ = Math.Min(h - 1, rect.maxZ);
+                for (int sz = minZ; sz <= maxZ; sz++)
                 {
-                    IntVec3 step = cell.Cell + GenAdj.CardinalDirections[d];
-                    if (!step.InBounds(map))
+                    int sRow = sz * w;
+                    for (int sx = minX; sx <= maxX; sx++)
                     {
-                        continue;
-                    }
-
-                    Building edifice = step.GetEdifice(map);
-                    if (edifice == null || !TryGetStructure(edifice, out StructureInfo structure))
-                    {
-                        continue;
-                    }
-
-                    if (structure.PathBlocker || (structure.Door && structure.Relation == StructureRelation.Hostile))
-                    {
-                        breachKinds[0].Add(new ScoredPool(-cell.Travel, i));
-                        break;
-                    }
-                }
-
-                foreach (TurretArc turret in turrets)
-                {
-                    float distance = cell.Cell.DistanceTo(turret.Turret.Position);
-                    if (distance > turret.Range + 2f)
-                    {
-                        continue;
-                    }
-
-                    bool inArc = InArc(turret, cell.Cell);
-                    if (turret.Relation == StructureRelation.Hostile)
-                    {
-                        if (!inArc)
+                        if (edifices[sRow + sx] != thing)
                         {
-                            breachKinds[1].Add(new ScoredPool(-distance, i));
+                            continue;
+                        }
+
+                        for (int d = 0; d < 4; d++)
+                        {
+                            IntVec3 dir = GenAdj.CardinalDirections[d];
+                            int nx = sx + dir.x;
+                            int nz = sz + dir.z;
+                            if ((uint)nx >= (uint)w || (uint)nz >= (uint)h)
+                            {
+                                continue;
+                            }
+
+                            int at = poolIndex[nz * w + nx];
+                            if (at >= 0 && pool[at].Near && pool[at].Cell != mePos && breachSeen.Add(at))
+                            {
+                                breachKinds[0].Add(new ScoredPool(-pool[at].Travel, at));
+                            }
                         }
                     }
-                    else if (inArc)
+                }
+            }
+
+            // 2. Breach kinds 1 & 2: hostile turret blind spots and friendly turret arcs.
+            if (turrets.Count > 0)
+            {
+                for (int n = 0; n < nearPoolIndices.Count; n++)
+                {
+                    int i = nearPoolIndices[n];
+                    PrepPoolCell cell = pool[i];
+                    if (cell.Cell == mePos)
                     {
-                        breachKinds[2].Add(new ScoredPool((cell.SeenBy != 0 ? 1f : 0f) - distance * 0.01f, i));
+                        continue;
+                    }
+
+                    for (int t = 0; t < turrets.Count; t++)
+                    {
+                        TurretArc turret = turrets[t];
+                        int dx = cell.Cell.x - turret.Pos.x;
+                        int dz = cell.Cell.z - turret.Pos.z;
+                        int distSq = dx * dx + dz * dz;
+                        if (distSq > turret.ReachPlus2Sq)
+                        {
+                            continue;
+                        }
+
+                        float distance = Mathf.Sqrt(distSq);
+                        bool inArc = distSq <= turret.RangeSq && InArc(turret, cell.Cell);
+                        if (turret.Relation == StructureRelation.Hostile)
+                        {
+                            if (!inArc)
+                            {
+                                breachKinds[1].Add(new ScoredPool(-distance, i));
+                            }
+                        }
+                        else if (inArc)
+                        {
+                            breachKinds[2].Add(new ScoredPool((cell.SeenBy != 0 ? 1f : 0f) - distance * 0.01f, i));
+                        }
                     }
                 }
             }
@@ -947,7 +1276,7 @@ namespace SmarterCombatAI.Observation
         private bool RetreatScore(int i, out float score)
         {
             score = 0f;
-            PoolCell cell = pool[i];
+            PrepPoolCell cell = pool[i];
             float away = NearestThreat(cell.Cell);
             if (away <= retreatHere)
             {
@@ -963,7 +1292,7 @@ namespace SmarterCombatAI.Observation
 
         private readonly List<Pawn> guarded = new List<Pawn>();
 
-        private void Guard()
+        private void CollectGuarded()
         {
             guarded.Clear();
             foreach (Pawn ally in ctx.Teammates)
@@ -973,17 +1302,12 @@ namespace SmarterCombatAI.Observation
                     guarded.Add(ally);
                 }
             }
-
-            if (guarded.Count > 0)
-            {
-                Rank(CandidateGenerator.Guard, true);
-            }
         }
 
         private bool GuardScore(int i, out float score)
         {
             score = 0f;
-            PoolCell cell = pool[i];
+            PrepPoolCell cell = pool[i];
             foreach (Pawn ally in guarded)
             {
                 if (!cell.Cell.InHorDistOf(ally.Position, 2f))
@@ -1152,32 +1476,64 @@ namespace SmarterCombatAI.Observation
             v.Dz = cell.z - me.Position.z;
             v.TravelTicks = Math.Max(ctx.TravelTicks(cell), 0);
 
+            bool hasNearSeen = false;
+            byte nearSeenBy = 0;
             if (threats.Count > 0)
             {
-                int at = PoolOf(cell);
-                if (at < 0 || !pool[at].Near)
+                int poolAt = PoolOf(cell);
+                if (poolAt >= 0 && pool[poolAt].Near)
                 {
-                    ViewOf(cell, -1);
-                    at = pool.Count;
-                }
+                    hasNearSeen = true;
+                    nearSeenBy = pool[poolAt].SeenBy;
+                    float total = 0f;
+                    int baseSlot = poolAt * CandidateGenerators.Threats;
+                    for (int k = 0; k < threats.Count; k++)
+                    {
+                        total += poolCover[baseSlot + k];
+                    }
 
-                float total = 0f;
-                for (int k = 0; k < threats.Count; k++)
+                    v.Cover = total / threats.Count;
+                }
+                else
                 {
-                    total += poolCover[at * CandidateGenerators.Threats + k];
-                }
+                    float total = 0f;
+                    for (int k = 0; k < threats.Count; k++)
+                    {
+                        IntVec3 source = threats[k].Pos;
+                        if (sight.SeesFrom(source, cell))
+                        {
+                            nearSeenBy |= (byte)(1 << k);
+                            total += sight.CoverFrom(source, cell);
+                        }
+                        else
+                        {
+                            total += 1f;
+                        }
+                    }
 
-                v.Cover = total / threats.Count;
+                    hasNearSeen = true;
+                    v.Cover = total / threats.Count;
+                }
             }
 
-            foreach (Pawn enemy in standing)
+            int threatCount = threats.Count;
+            for (int s = 0; s < standing.Count; s++)
             {
-                if (sight.SeesFrom(enemy.Position, cell))
+                Pawn enemy = standing[s];
+                IntVec3 ePos = enemy.Position;
+                if (hasNearSeen && s < threatCount)
+                {
+                    if ((nearSeenBy & (1 << s)) != 0)
+                    {
+                        v.EnemyLos++;
+                    }
+                }
+                else if (sight.SeesFrom(ePos, cell))
                 {
                     v.EnemyLos++;
                 }
 
-                float distance = cell.DistanceTo(enemy.Position);
+                float distance = cell.DistanceTo(ePos);
                 if (v.NearestEnemyDistance < 0f || distance < v.NearestEnemyDistance)
                 {
                     v.NearestEnemyDistance = distance;
@@ -1189,23 +1545,43 @@ namespace SmarterCombatAI.Observation
             for (int k = 0; k < threats.Count; k++)
             {
                 Threat threat = threats[k];
-                float distance = cell.DistanceTo(threat.Pawn.Position);
+                int dx = cell.x - threat.Pos.x;
+                int dz = cell.z - threat.Pos.z;
+                int distSq = dx * dx + dz * dz;
                 if (threat.HasMyVerb
-                    && CellShots.TryHitChance(ref selfSnap.ShotProfile, me, ranged, cell, threat.Pawn, threat.Pawn.Position,
-                        myWeapon, useWeaponAcc, sight, out float mine))
+                    && (!threat.OneByOne || (distSq <= threat.MyRangeSq && distSq >= threat.MyMinRangeSq)))
                 {
-                    v.MyHitChance = Mathf.Max(v.MyHitChance, mine);
-                    if (distance > threat.Range)
+                    bool wasInit = selfSnap.ShotProfile.Initialized;
+                    if (CellShots.TryHitChance(ref selfSnap.ShotProfile, me, ranged, cell, threat.Pawn, threat.Pos,
+                        myWeapon, useWeaponAcc, sight, out float mine))
                     {
-                        v.RangeAdvantage = true;
+                        if (!wasInit && selfSnap.ShotProfile.Initialized)
+                        {
+                            currentBuilder.PawnCache.StoreShotProfile(me, in selfSnap.ShotProfile);
+                        }
+
+                        v.MyHitChance = Mathf.Max(v.MyHitChance, mine);
+                        if (distSq > threat.RangeSq)
+                        {
+                            v.RangeAdvantage = true;
+                        }
                     }
                 }
 
-                if (threat.Verb != null
-                    && CellShots.TryHitChance(ref threatShotProfiles[k], threat.Pawn, threat.Verb, threat.Pawn.Position,
-                        me, cell, default, false, sight, out float theirs))
+                if (threat.Verb != null && (!meOneByOne || distSq <= threat.RangeSq))
                 {
-                    v.TheirHitChance = Mathf.Max(v.TheirHitChance, theirs);
+                    ref PawnSnapshot threatSnap = ref currentBuilder.PawnCache.Get(threat.Pawn, currentBuilder, isSelf: false);
+                    bool wasInit = threatSnap.ShotProfile.Initialized;
+                    if (CellShots.TryHitChance(ref threatSnap.ShotProfile, threat.Pawn, threat.Verb, threat.Pos,
+                        me, cell, threatSnap.Weapon, true, sight, out float theirs))
+                    {
+                        if (!wasInit && threatSnap.ShotProfile.Initialized)
+                        {
+                            currentBuilder.PawnCache.StoreShotProfile(threat.Pawn, in threatSnap.ShotProfile);
+                        }
+
+                        v.TheirHitChance = Mathf.Max(v.TheirHitChance, theirs);
+                    }
                 }
             }
 
@@ -1242,15 +1618,20 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
+            Building[] edifices = map.edificeGrid.InnerArray;
+            int mapW = map.Size.x;
+            int mapH = map.Size.z;
             for (int d = 0; d < 4; d++)
             {
-                IntVec3 step = cell + GenAdj.CardinalDirections[d];
-                if (!step.InBounds(map))
+                IntVec3 dir = GenAdj.CardinalDirections[d];
+                int sx = cell.x + dir.x;
+                int sz = cell.z + dir.z;
+                if ((uint)sx >= (uint)mapW || (uint)sz >= (uint)mapH)
                 {
                     continue;
                 }
 
-                Building edifice = step.GetEdifice(map);
+                Building edifice = edifices[sz * mapW + sx];
                 if (edifice == null)
                 {
                     continue;
@@ -1304,7 +1685,7 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            if (!v.Reserved && IsActivelyReservedByOther(map.pawnDestinationReservationManager, cell, me))
+            if (!v.Reserved && currentBuilder.PawnCache.IsActivelyReservedByOther(map, ctx.Tick, cell, me))
             {
                 v.Reserved = true;
             }
@@ -1315,73 +1696,23 @@ namespace SmarterCombatAI.Observation
             return v;
         }
 
-        private void CollectActiveReservations()
-        {
-            activeReservedCells.Clear();
-            PawnDestinationReservationManager mgr = map.pawnDestinationReservationManager;
-            for (int i = 0; i < ctx.Teammates.Count; i++)
-            {
-                Pawn mate = ctx.Teammates[i];
-                PawnDestinationReservationManager.PawnDestinationReservation res = mgr.MostRecentReservationFor(mate);
-                if (res != null && !res.obsolete && res.job == mate.CurJob)
-                {
-                    activeReservedCells.Add(res.target);
-                }
-            }
-
-            for (int i = 0; i < ctx.Enemies.Count; i++)
-            {
-                Pawn enemy = ctx.Enemies[i];
-                PawnDestinationReservationManager.PawnDestinationReservation res = mgr.MostRecentReservationFor(enemy);
-                if (res != null && !res.obsolete && res.job == enemy.CurJob)
-                {
-                    activeReservedCells.Add(res.target);
-                }
-            }
-        }
-
-        // Matches rwsim's PawnDestinationReservationManager (which releases claims on StopDead):
-        // RimWorld's IsReserved() also returns obsolete claims left after a pawn ended Goto, so
-        // ignore obsolete reservations and check active claims of combat participants.
-        private bool IsActivelyReservedByOther(PawnDestinationReservationManager mgr, IntVec3 cell, Pawn me)
-        {
-            if (activeReservedCells.Contains(cell))
-            {
-                return true;
-            }
-
-            if (mgr.IsReserved(cell, out Pawn claimant) && claimant != null && claimant != me)
-            {
-                PawnDestinationReservationManager.PawnDestinationReservation recent = mgr.MostRecentReservationFor(claimant);
-                if (recent != null && !recent.obsolete && recent.job == claimant.CurJob && recent.target == cell)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private struct PoolCell
-        {
-            public IntVec3 Cell;
-            public int Travel;
-            public bool Near;
-            public byte SeenBy;
-        }
-
         private struct Threat
         {
             public Pawn Pawn;
+            public IntVec3 Pos;
+            public bool OneByOne;
 
             // The threat's primary ranged verb and its reach: the verb's range, else melee reach.
             public Verb Verb;
             public float Range;
+            public float RangeSq;
 
             // The pawn's primary ranged verb against the threat: its range and the minimum range it has at this target.
             public bool HasMyVerb;
             public float MyRange;
+            public float MyRangeSq;
             public float MyMinRange;
+            public float MyMinRangeSq;
         }
 
         private struct MeleeFight
@@ -1393,9 +1724,12 @@ namespace SmarterCombatAI.Observation
         private struct TurretArc
         {
             public Building_TurretGun Turret;
+            public IntVec3 Pos;
             public StructureRelation Relation;
             public Verb Verb;
             public float Range;
+            public float RangeSq;
+            public float ReachPlus2Sq;
         }
     }
 }

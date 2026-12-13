@@ -189,7 +189,11 @@ namespace SmarterCombatAI.Control
         private readonly ObservationBuilder observations;
         private readonly ScoredAction[] inspected = new ScoredAction[4];
         private readonly AsyncWorkerSlot[] workers;
+        private readonly PrepWorkerSlot[] prepWorkers;
+        private readonly MapTickSnapshotPool snapshotPool = new MapTickSnapshotPool();
+        private readonly DecisionContext prepScratchContext = new DecisionContext();
         private int inFlightCount;
+        private int inFlightPrepCount;
 
         public ModelDecisionSource(ModelFolder model)
         {
@@ -203,6 +207,13 @@ namespace SmarterCombatAI.Control
             for (int i = 0; i < workerCount; i++)
             {
                 workers[i] = new AsyncWorkerSlot(this, model);
+            }
+
+            int prepCount = Math.Clamp(Environment.ProcessorCount - 1, 2, 6);
+            prepWorkers = new PrepWorkerSlot[prepCount];
+            for (int i = 0; i < prepCount; i++)
+            {
+                prepWorkers[i] = new PrepWorkerSlot(() => Interlocked.Decrement(ref inFlightPrepCount));
             }
         }
 
@@ -237,6 +248,167 @@ namespace SmarterCombatAI.Control
                 }
 
                 return free;
+            }
+        }
+
+        internal bool TrySubmitPrepAsync(BrainPawnState state, DecideContext context, int generation)
+        {
+            if (Failure != null)
+            {
+                return false;
+            }
+
+            PrepWorkerSlot prep = null;
+            for (int i = 0; i < prepWorkers.Length; i++)
+            {
+                if (Volatile.Read(ref prepWorkers[i].Status) == 0)
+                {
+                    prep = prepWorkers[i];
+                    break;
+                }
+            }
+
+            if (prep == null)
+            {
+                return false;
+            }
+
+            Pawn pawn = state.Pawn;
+            Map map = pawn?.MapHeld;
+            if (map == null || !pawn.Spawned || pawn.Dead || pawn.Downed)
+            {
+                return false;
+            }
+
+            try
+            {
+                long start = BudgetMeter.Now();
+                MapTickSnapshot snap = snapshotPool.GetOrCapture(map, context.Tick);
+                prep.PackOnMainThread(state, context.Tier, context.Tick, generation, snap, prepScratchContext, observations);
+                state.InFlight = true;
+                state.Clock.Decided(context.Tick);
+                Volatile.Write(ref prep.Status, 1);
+                Interlocked.Increment(ref inFlightPrepCount);
+                ThreadPool.UnsafeQueueUserWorkItem(prep, preferLocal: false);
+                context.Meter.AddSince(BudgetPart.Inputs, start);
+                return true;
+            }
+            catch (Exception e)
+            {
+                state.InFlight = false;
+                prep.State = null;
+                prep.Pawn = null;
+                prep.Map = null;
+                prep.Snapshot = null;
+                Volatile.Write(ref prep.Status, 0);
+                Failure = "The brain stopped after a model decision failed: " + e.Message;
+                Log.ErrorOnce("[SmarterCombatAI] " + Name + " failed to prepare for " + state.Pawn + ": " + e,
+                    state.Pawn.thingIDNumber ^ 0x5CA0003);
+                BrainTrace.Simple(TraceKind.Error, state.Pawn, "prep", note: e.Message);
+                return true;
+            }
+        }
+
+        internal void DrainPrepared(int tick, int generation, Func<BrainPawnState, bool> canDecideNow, BudgetMeter meter)
+        {
+            for (int i = 0; i < prepWorkers.Length; i++)
+            {
+                PrepWorkerSlot prep = prepWorkers[i];
+                if (Volatile.Read(ref prep.Status) != 2)
+                {
+                    continue;
+                }
+
+                BrainPawnState state = prep.State;
+                Exception error = prep.Error;
+                if (prep.Generation != generation || Failure != null || state == null || !canDecideNow(state))
+                {
+                    if (state != null)
+                    {
+                        state.InFlight = false;
+                    }
+
+                    prep.State = null;
+                    prep.Pawn = null;
+                    prep.Map = null;
+                    prep.Snapshot = null;
+                    prep.Error = null;
+                    Volatile.Write(ref prep.Status, 0);
+                    continue;
+                }
+
+                if (error != null)
+                {
+                    state.InFlight = false;
+                    Failure = "The brain stopped after a model decision failed: " + error.Message;
+                    Log.ErrorOnce("[SmarterCombatAI] " + Name + " failed to prepare for " + state.Pawn + ": " + error,
+                        state.Pawn.thingIDNumber ^ 0x5CA0003);
+                    BrainTrace.Simple(TraceKind.Error, state.Pawn, "prep", note: error.Message);
+                    prep.State = null;
+                    prep.Pawn = null;
+                    prep.Map = null;
+                    prep.Snapshot = null;
+                    prep.Error = null;
+                    Volatile.Write(ref prep.Status, 0);
+                    continue;
+                }
+
+                AsyncWorkerSlot inferSlot = null;
+                for (int w = 0; w < workers.Length; w++)
+                {
+                    if (Volatile.Read(ref workers[w].Status) == 0)
+                    {
+                        inferSlot = workers[w];
+                        break;
+                    }
+                }
+
+                if (inferSlot == null)
+                {
+                    continue; // All inference workers busy: keep prep ready for next tick.
+                }
+
+                try
+                {
+                    long start = BudgetMeter.Now();
+                    ObservationFrame observation = observations.BuildWithPrepared(state.Pawn, prep);
+                    meter.AddSince(BudgetPart.Inputs, start);
+
+                    start = BudgetMeter.Now();
+                    inferSlot.Frame.CopyFrom(observation);
+                    inferSlot.State = state;
+                    inferSlot.Tier = prep.Tier;
+                    inferSlot.SubmittedTick = tick;
+                    inferSlot.Generation = generation;
+                    inferSlot.Temperature = prep.Tier.Temperature;
+                    inferSlot.Error = null;
+                    inferSlot.Random.Reset((ulong)(uint)Gen.HashCombineInt(tick, state.Pawn.thingIDNumber));
+                    meter.AddDecision();
+                    Volatile.Write(ref inferSlot.Status, 1);
+                    Interlocked.Increment(ref inFlightCount);
+                    ThreadPool.UnsafeQueueUserWorkItem(inferSlot, preferLocal: false);
+                    meter.AddSince(BudgetPart.Forward, start);
+                }
+                catch (Exception e)
+                {
+                    state.InFlight = false;
+                    inferSlot.State = null;
+                    inferSlot.Frame.ReleaseReferences();
+                    Volatile.Write(ref inferSlot.Status, 0);
+                    Failure = "The brain stopped after a model decision failed: " + e.Message;
+                    Log.ErrorOnce("[SmarterCombatAI] " + Name + " failed to decide for " + state.Pawn + ": " + e,
+                        state.Pawn.thingIDNumber ^ 0x5CA0003);
+                    BrainTrace.Simple(TraceKind.Error, state.Pawn, "decide", note: e.Message);
+                }
+                finally
+                {
+                    prep.State = null;
+                    prep.Pawn = null;
+                    prep.Map = null;
+                    prep.Snapshot = null;
+                    prep.Error = null;
+                    Volatile.Write(ref prep.Status, 0);
+                }
             }
         }
 
@@ -529,9 +701,17 @@ namespace SmarterCombatAI.Control
         public void Dispose()
         {
             var spin = new SpinWait();
-            while (Volatile.Read(ref inFlightCount) > 0)
+            while (Volatile.Read(ref inFlightPrepCount) > 0 || Volatile.Read(ref inFlightCount) > 0)
             {
                 spin.SpinOnce();
+            }
+
+            for (int i = 0; i < prepWorkers.Length; i++)
+            {
+                prepWorkers[i].State = null;
+                prepWorkers[i].Pawn = null;
+                prepWorkers[i].Map = null;
+                prepWorkers[i].Snapshot = null;
             }
 
             for (int i = 0; i < workers.Length; i++)
@@ -540,6 +720,7 @@ namespace SmarterCombatAI.Control
                 workers[i].Frame.ReleaseReferences();
             }
 
+            prepScratchContext.Dispose();
             observations.Dispose();
         }
 

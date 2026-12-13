@@ -146,6 +146,9 @@ namespace SmarterCombatAI.Observation.Families
         private static readonly AccessTools.FieldRef<Building_Battery, int> BatteryTicksToExplode =
             AccessTools.FieldRefAccess<Building_Battery, int>("ticksToExplode");
 
+        private static readonly AccessTools.FieldRef<GasGrid, uint[]> GasDensityArray =
+            AccessTools.FieldRefAccess<GasGrid, uint[]>("gasDensity");
+
         private static readonly Dictionary<ThingDef, bool> ExplosiveDefCache = new Dictionary<ThingDef, bool>();
 
         private static bool DefHasExplosive(ThingDef def)
@@ -180,6 +183,10 @@ namespace SmarterCombatAI.Observation.Families
         }
 
         private readonly List<Hazard> hazards = new List<Hazard>(64);
+        private readonly List<ThingWithComps> explosiveHaulables = new List<ThingWithComps>(32);
+        private Map haulablesMap;
+        private int haulablesTick = -1;
+        private int haulablesCount = -1;
         private readonly List<Thing> rocks = new List<Thing>();
         private readonly List<int> group = new List<int>();
         private readonly Stack<int> stack = new Stack<int>();
@@ -200,6 +207,10 @@ namespace SmarterCombatAI.Observation.Families
             {
                 cloudOf = null;
                 clouded.Clear();
+                explosiveHaulables.Clear();
+                haulablesMap = null;
+                haulablesTick = -1;
+                haulablesCount = -1;
             }
 
             map = onMap;
@@ -298,14 +309,32 @@ namespace SmarterCombatAI.Observation.Families
             }
         }
 
-        // Lit wicks on haulables: skip defs without CompExplosive via static cache.
+        // Lit wicks on haulables: maintain a pre-filtered list of CompExplosive haulables (refreshed
+        // when HaulableEver.Count changes or every 30 ticks) instead of scanning thousands of items every tick.
         private void ScanHaulableWicks()
         {
             List<Thing> things = map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver);
-            for (int i = 0; i < things.Count; i++)
+            int count = things.Count;
+            if (haulablesMap != map || haulablesCount != count || tick < haulablesTick || tick - haulablesTick >= 30)
             {
-                Thing thing = things[i];
-                if (!DefHasExplosive(thing.def) || !thing.Spawned || thing.Destroyed || !(thing is ThingWithComps withComps))
+                haulablesMap = map;
+                haulablesCount = count;
+                haulablesTick = tick;
+                explosiveHaulables.Clear();
+                for (int i = 0; i < count; i++)
+                {
+                    Thing thing = things[i];
+                    if (DefHasExplosive(thing.def) && thing.Spawned && !thing.Destroyed && thing is ThingWithComps withComps)
+                    {
+                        explosiveHaulables.Add(withComps);
+                    }
+                }
+            }
+
+            for (int i = 0; i < explosiveHaulables.Count; i++)
+            {
+                ThingWithComps withComps = explosiveHaulables[i];
+                if (!withComps.Spawned || withComps.Destroyed)
                 {
                     continue;
                 }
@@ -313,7 +342,7 @@ namespace SmarterCombatAI.Observation.Families
                 CompExplosive explosive = withComps.GetComp<CompExplosive>();
                 if (explosive != null && explosive.wickStarted)
                 {
-                    Hazard hazard = V1(thing, 1);
+                    Hazard hazard = V1(withComps, 1);
                     hazard.Radius = explosive.ExplosiveRadius();
                     hazard.TicksToBlast = explosive.wickTicksLeft;
                     hazard.Damage = DamageKind(explosive.Props.explosiveDamageType);
@@ -442,13 +471,33 @@ namespace SmarterCombatAI.Observation.Families
             }
 
             GasGrid gasGrid = map.gasGrid;
+            uint[] densityArr = GasDensityArray(gasGrid);
             int perTick = Mathf.CeilToInt(area * (1f / 64f));
             int period = (area + perTick - 1) / perTick;
             int cloud = 0;
-            for (int index = 0; index < area; index++)
+            int vecLen = System.Numerics.Vector<uint>.Count;
+            var smokeMask = new System.Numerics.Vector<uint>(0xFFu);
+            var zeroVec = System.Numerics.Vector<uint>.Zero;
+            int index = 0;
+            int vecLimit = densityArr != null && densityArr.Length >= area ? area - vecLen : 0;
+
+            while (index < area)
             {
-                if (cloudOf[index] >= 0 || (gasGrid.GetDirect(index) & 0xFFu) == 0u)
+                // SIMD fast-skip across empty cells (typically 99%+ of the map when only rot stink or tox gas exists).
+                if (index <= vecLimit)
                 {
+                    var v = new System.Numerics.Vector<uint>(densityArr, index);
+                    if (System.Numerics.Vector.EqualsAll(System.Numerics.Vector.BitwiseAnd(v, smokeMask), zeroVec))
+                    {
+                        index += vecLen;
+                        continue;
+                    }
+                }
+
+                uint raw = densityArr != null ? densityArr[index] : gasGrid.GetDirect(index);
+                if (cloudOf[index] >= 0 || (raw & 0xFFu) == 0u)
+                {
+                    index++;
                     continue;
                 }
 
@@ -467,7 +516,7 @@ namespace SmarterCombatAI.Observation.Families
                     cells++;
                     sumX += c.x;
                     sumZ += c.z;
-                    int density = (int)(gasGrid.GetDirect(popIdx) & 0xFFu);
+                    int density = (int)((densityArr != null ? densityArr[popIdx] : gasGrid.GetDirect(popIdx)) & 0xFFu);
                     if (density > densest)
                     {
                         densest = density;
@@ -483,7 +532,7 @@ namespace SmarterCombatAI.Observation.Families
                         }
 
                         int at = indices.CellToIndex(next);
-                        if (cloudOf[at] >= 0 || (gasGrid.GetDirect(at) & 0xFFu) == 0u)
+                        if (cloudOf[at] >= 0 || ((densityArr != null ? densityArr[at] : gasGrid.GetDirect(at)) & 0xFFu) == 0u)
                         {
                             continue;
                         }
@@ -503,6 +552,7 @@ namespace SmarterCombatAI.Observation.Families
                 hazard.Cloud = cloud;
                 hazards.Add(hazard);
                 cloud++;
+                index++;
             }
         }
 

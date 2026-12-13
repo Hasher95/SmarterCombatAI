@@ -358,25 +358,37 @@ namespace SmarterCombatAI.Control
         }
     }
 
-    /// <summary>Invalidates persistent sight/cover and building caches when cover, edifices or doors change.</summary>
+    /// <summary>Updates the flat map geometry mirror in O(1) per dirty cell when cover, edifices or doors change.</summary>
     [HarmonyPatch(typeof(CoverGrid), nameof(CoverGrid.Register))]
     internal static class Patch_CoverGrid_Register
     {
-        private static void Postfix() => SightCache.InvalidateGeometry();
+        private static void Postfix(Map ___map, Thing t)
+        {
+            if (t != null && t.def.Fillage != FillCategory.None)
+            {
+                MapGeometryMirror.OnCoverChanged(___map, t);
+            }
+        }
     }
 
     [HarmonyPatch(typeof(CoverGrid), nameof(CoverGrid.DeRegister))]
     internal static class Patch_CoverGrid_DeRegister
     {
-        private static void Postfix() => SightCache.InvalidateGeometry();
+        private static void Postfix(Map ___map, Thing t)
+        {
+            if (t != null && t.def.Fillage != FillCategory.None)
+            {
+                MapGeometryMirror.OnCoverChanged(___map, t);
+            }
+        }
     }
 
     [HarmonyPatch(typeof(EdificeGrid), nameof(EdificeGrid.Register))]
     internal static class Patch_EdificeGrid_Register
     {
-        private static void Postfix()
+        private static void Postfix(Map ___map, Building ed)
         {
-            SightCache.InvalidateGeometry();
+            MapGeometryMirror.OnEdificeChanged(___map, ed);
             MapBuildingCache.Invalidate();
         }
     }
@@ -384,9 +396,9 @@ namespace SmarterCombatAI.Control
     [HarmonyPatch(typeof(EdificeGrid), nameof(EdificeGrid.DeRegister))]
     internal static class Patch_EdificeGrid_DeRegister
     {
-        private static void Postfix()
+        private static void Postfix(Map ___map, Building ed)
         {
-            SightCache.InvalidateGeometry();
+            MapGeometryMirror.OnEdificeChanged(___map, ed);
             MapBuildingCache.Invalidate();
         }
     }
@@ -394,17 +406,49 @@ namespace SmarterCombatAI.Control
     [HarmonyPatch(typeof(Building_Door), "DoorOpen")]
     internal static class Patch_BuildingDoor_DoorOpen
     {
-        private static void Postfix() => SightCache.InvalidateGeometry();
+        private static void Prefix(Building_Door __instance, out bool __state) => __state = !__instance.Open;
+
+        private static void Postfix(Building_Door __instance, bool __state)
+        {
+            if (__state && __instance.Open)
+            {
+                MapGeometryMirror.OnDoorToggled(__instance);
+            }
+        }
     }
 
     [HarmonyPatch(typeof(Building_Door), "DoorTryClose")]
     internal static class Patch_BuildingDoor_DoorTryClose
     {
-        private static void Postfix(bool __result)
+        private static void Postfix(Building_Door __instance, bool __result)
         {
             if (__result)
             {
-                SightCache.InvalidateGeometry();
+                MapGeometryMirror.OnDoorToggled(__instance);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(ThingGrid), nameof(ThingGrid.Register))]
+    internal static class Patch_ThingGrid_Register
+    {
+        private static void Postfix(Map ___map, Thing t)
+        {
+            if (t != null && !(t is Pawn) && t.def.passability != Traversability.Standable)
+            {
+                MapGeometryMirror.OnNonStandableThingChanged(___map, t);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(ThingGrid), nameof(ThingGrid.Deregister))]
+    internal static class Patch_ThingGrid_Deregister
+    {
+        private static void Postfix(Map ___map, Thing t)
+        {
+            if (t != null && !(t is Pawn) && t.def.passability != Traversability.Standable)
+            {
+                MapGeometryMirror.OnNonStandableThingChanged(___map, t);
             }
         }
     }

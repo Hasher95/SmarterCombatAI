@@ -9,13 +9,41 @@ Every bundled release is certified in the standalone [RimWorld Combat Simulator]
 | Benchmark | [Vanilla Gear v6.6](../Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](../Models/brain_ce_v4/model.json) |
 | --- | ---: | ---: |
 | Input schema | `v4_gear` (v12) | `v4_ce_gear` (v13) |
-| Paired gate vs RimWorld AI | **71.4%** (700 / 980, 25 scenarios, 4 timeouts) | **64.2%** (398 / 620, 16 scenarios, 34 timeouts) |
+| Win rate vs the standard AI for each ruleset | **71.4%** (700 / 980, 25 scenarios, 4 timeouts) | **64.2%** (398 / 620, 16 scenarios, 34 timeouts) |
 | Held-out Unseen-1000 vs RimWorld AI | **73.9%** (543 / 735, 15 unseen seeds, 4 timeouts) | **69.0%** (321 / 465, 15 unseen seeds, 19 timeouts) |
-| Head-to-head vs previous release | **52.9%** vs v6.5 (296 / 560, 1 timeout) | **53.5%** vs v6.3 (214 / 400) |
+| Head-to-head vs Workshop v6.2 | **59.6%** (334/560) | **49.0%** (196/400) |
+| Head-to-head vs previous GitHub model | **52.9%** vs v6.5 (296 / 560, 1 timeout) | **53.5%** vs v6.3 (214 / 400, 11 timeouts) |
 | Win predictor holdout AUC | **0.8534** (53,145 frames) | **0.8302** (50,990 frames) |
 | Win predictor holdout ECE (10-bin) | **0.0313** | **0.0282** |
 | Win predictor holdout accuracy | **76.9%** (Brier skill +36.0%) | **75.0%** (Brier skill +31.8%) |
 | C# actor parity (greedy match) | **320 / 320** (8 scenarios) | **280 / 280** (7 scenarios) |
+
+## Head-to-head against the previous Workshop release
+
+Each new model faced its [v6.2 counterpart](https://github.com/Pernasua/SmarterCombatAI/tree/6b7d75adab1ae436801c16e95042b0abe1c70bbe/Models) on Unshackled. Each scenario used 20 seeds, with both models playing each side. Win rates include all fights, including those that reached the time limit.
+
+- **Vanilla Gear v6.6** won **334 of 560** fights (59.6%). It won more than half in 13 of 14 scenarios and split the remaining scenario evenly.
+- **CE Gear v6.5** won **196 of 400** fights (49.0%) across 10 scenarios under Combat Extended rules. Four fights reached the time limit.
+
+### Vanilla Gear v6.6 against v6.2
+
+| Scenario | Wins | Defender or west | Attacker or east | Timeouts |
+| --- | ---: | ---: | ---: | ---: |
+| duel_cover | 20/40 | 10/20 | 10/20 | 0 |
+| squad_4v4_full_suite | 27/40 | 15/20 | 12/20 | 0 |
+| squad_4v4_rooms | 23/40 | 16/20 | 7/20 | 0 |
+| team_8v8_chokepoint | 25/40 | 13/20 | 12/20 | 0 |
+| raid_bunker_imperials | 21/40 | 17/20 | 4/20 | 0 |
+| raid_walls_outlanders | 23/40 | 10/20 | 13/20 | 0 |
+| raid_killbox_full_suite | 22/40 | 12/20 | 10/20 | 0 |
+| raid_power_grid_killbox | 22/40 | 7/20 | 15/20 | 0 |
+| raid_power_grid_killbox_hidden | 24/40 | 7/20 | 17/20 | 0 |
+| raid_firebase_mortars | 23/40 | 13/20 | 10/20 | 0 |
+| raid_orbital_breach | 27/40 | 12/20 | 15/20 | 0 |
+| raid_large_corner_fortress | 27/40 | 12/20 | 15/20 | 0 |
+| raid_armory_suitup | 21/40 | 16/20 | 5/20 | 0 |
+| mech_cluster_skirmish | 29/40 | 16/20 | 13/20 | 1 |
+| **All scenarios** | 334/560 | 176/280 | 158/280 | 1 |
 
 ## Vanilla Gear v6.6
 
@@ -98,6 +126,7 @@ Trained with pure reinforcement learning (KL-matched SPO + 51-bin BRC HL-Gauss c
 ### Head-to-head vs prior CE releases (10 scenarios, 400 fights each)
 
 - **vs CE Gear v6.3:** **53.5%** (214 / 400; core 9: **53.9%**, 194 / 360)
+- **vs CE Gear v6.2:** **49.0%** (196 / 400, 4 timeouts)
 - **vs CE Gear v6.1:** **52.0%** (208 / 400)
 - **vs CE Gear v6.0:** **53.0%** (212 / 400)
 - **vs CE Space v5.5:** **55.5%** (222 / 400)
@@ -111,9 +140,22 @@ Trained with pure reinforcement learning (KL-matched SPO + 51-bin BRC HL-Gauss c
 | Late (tick >= 1,800) | 13,057 | 0.9045 | 0.0532 | 0.1277 | 81.7% |
 | **Overall holdout** | **50,990** | **0.8302** | **0.0282** | **0.1648** | **75.0%** |
 
+## Live raid tests with Vanilla Gear v6.6
+
+Average, median and 95th percentile times cover the whole simulation tick. Lower is faster.
+
+| Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Small, 600 points | Off | 7 | 0.57 ms | 0.25 ms | 0.73 ms |
+| Small, 600 points | On | 7 | 0.81 ms | 0.37 ms | 1.81 ms |
+| Large, 2 × 9,000 points | Off | 214 | 3.99 ms | 3.21 ms | 7.30 ms |
+| Large, 2 × 9,000 points | On | 215 | 7.09 ms | 6.47 ms | 11.16 ms |
+
+Each row is one run in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. Both large runs used the same raid points and spawned slightly different groups.
+
 ## Live RimWorld 1.7 large-raid performance
 
-Measured on RimWorld 1.7.5028 (.NET 10, Intel Core i7-11700K, 32 GB RAM) with the background thread-pool observation and SIMD inference pipeline over 300 active combat ticks:
+These earlier [performance tests](https://github.com/Pernasua/SmarterCombatAI/commit/eb19d7447d92b648ecd1bbfe77238d11cb7a8f1b) measured 300 active combat ticks in RimWorld 1.7.5028 on an Intel Core i7-11700K with 32 GB of RAM.
 
 | Scenario | Ruleset | Pawns on map (peak controlled) | Brain Off (mean) | Brain On (mean) | Brain On (median) | Brain On (p95) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

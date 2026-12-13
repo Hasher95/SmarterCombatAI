@@ -112,7 +112,8 @@ The actor uses **cross-attention** to relate each destination to the battlefield
 | Action mask entries | 893 | 973 |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Win predictor parameters | 510,406 | 516,806 |
-| Paired gate vs RimWorld AI | **71.4%** (700/980) | **64.2%** (398/620) |
+| Win rate vs the standard AI for each ruleset | **71.4%** (700/980) | **64.2%** (398/620) |
+| Head-to-head vs Workshop v6.2 | **59.6%** (334/560) | **49.0%** (196/400) |
 | Held-out Unseen-1000 vs RimWorld AI | **73.9%** (543/735) | **69.0%** (321/465) |
 | Win predictor holdout AUC / ECE | **0.8534** / **0.0313** | **0.8302** / **0.0282** |
 
@@ -134,22 +135,18 @@ The C++ trainer uses MLX with KL-matched [Simple Policy Optimization (SPO)](docs
 
 ## Raid benchmarks
 
-The AI runs on the **CPU** with a background observation and SIMD inference pipeline. On RimWorld 1.7 (.NET 10, Intel Core i7-11700K, 32 GB RAM), a **45v60 Vanilla raid** (108 pawns, 60 peak controlled) averaged **4.71 ms per simulation tick** (median 4.13 ms, p95 8.80 ms) compared with 2.96 ms with the brain off. A **195-pawn Combat Extended live colony save** (117 peak controlled, 447 buildings) averaged **7.89 ms per tick** (median 6.96 ms, p95 12.78 ms). At normal speed, RimWorld aims for 60 ticks per second (**16.67 ms** per tick).
-
-See [docs/benchmarks.md](docs/benchmarks.md) for the full combat and performance benchmark tables.
+The AI runs on the **CPU**. Background workers help evaluate movement options during combat. At normal speed, RimWorld has about **16.67 ms** per simulation tick. Lower times are better.
 
 | Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Small, 600 points | Off | 7 | 0.33 ms | 0.19 ms | 0.62 ms |
-| Small, 600 points | On | 7 | 0.76 ms | 0.28 ms | 2.21 ms |
-| Large, 2 × 9,000 points | Off | 214 | 3.03 ms | 2.52 ms | 5.55 ms |
-| Large, 2 × 9,000 points | On | 210 | 7.67 ms | 7.01 ms | 12.39 ms |
+| Small, 600 points | Off | 7 | 0.57 ms | 0.25 ms | 0.73 ms |
+| Small, 600 points | On | 7 | 0.81 ms | 0.37 ms | 1.81 ms |
+| Large, 2 × 9,000 points | Off | 214 | 3.99 ms | 3.21 ms | 7.30 ms |
+| Large, 2 × 9,000 points | On | 215 | 7.09 ms | 6.47 ms | 11.16 ms |
 
-Lower is faster. The 95th percentile shows how long the slower ticks took. For example, 95% of ticks in the large raid with the brain on finished in 12.39 ms or less. Individual ticks can take longer.
+Each row is one run in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. Both large runs used the same raid points and spawned slightly different groups.
 
-**Test setup.** [Release build 1aeb916](https://github.com/Pernasua/SmarterCombatAI/commit/1aeb916eb8ecd0ee0b6daddadc610176fc9a0a6a), RimWorld 1.7, Vanilla Gear v6.0, Intel Core i7-11700K, 32 GB RAM. Each row is one run on a fresh, flat 250 × 250 test map with three colonists. The mod stayed loaded in both modes. The two large runs used the same raid points and spawned slightly different groups.
-
-Each run timed 600 simulation ticks after 120 warmup ticks. These timings exclude raid setup and rendering. Large bases, other mods and faster game speeds can change how smoothly your colony runs.
+With 215 raiders, 95% of ticks took 11.16 ms or less. Individual ticks can take longer. See the [full benchmarks](docs/benchmarks.md) for model comparisons and additional Vanilla and Combat Extended tests.
 
 ### Combat Extended
 

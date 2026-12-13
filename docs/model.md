@@ -1,6 +1,6 @@
 # Model architecture
 
-[Decision loop](README.md) · [Observations](observation.md) · [Actions](actions.md)
+[Decision loop](README.md) · [Observations](observation.md) · [Actions](actions.md) · [Benchmarks](benchmarks.md)
 
 Two networks read the same fight. The **actor** chooses an action for one pawn. The **win predictor** estimates the chance that pawn’s side wins. Its answer never feeds back into the actor. Moving to cover can be the clear favorite even when the fight looks hopeless.
 
@@ -26,14 +26,17 @@ flowchart TD
 
 ## Default models
 
-| | Vanilla Gear v6.2 | Combat Extended Gear v6.2 |
+| | Vanilla Gear v6.6 | Combat Extended Gear v6.5 |
 | --- | ---: | ---: |
 | Input schema | [`v4_gear`, version 12](../Models/brain_vanilla_v4/schema.json) | [`v4_ce_gear`, version 13](../Models/brain_ce_v4/schema.json) |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Predictor parameters | 510,406 | 516,806 |
+| Paired gate vs RimWorld AI | 71.4% (700/980) | 64.2% (398/620) |
+| Held-out Unseen-1000 | 73.9% (543/735) | 69.0% (321/465) |
+| Win predictor AUC / ECE | 0.8534 / 0.0313 | 0.8302 / 0.0282 |
 | Training and export details | [Vanilla manifest](../Models/brain_vanilla_v4/model.json) | [CE manifest](../Models/brain_ce_v4/model.json) |
 
-Both models support outfit stands and loose apparel. CE Gear also handles ammunition and extra attack modes.
+Both models support outfit stands and loose apparel. CE Gear also handles ammunition, stabilization and extra attack modes. Full scenario-by-scenario certification results live in [benchmarks.md](benchmarks.md).
 
 ### Automatic selection
 
@@ -49,7 +52,7 @@ At startup and on **Reload model**, [ModelHost](../SmarterCombatAI/Control/Model
 
 Earlier policies used **behavior cloning** to learn from examples of changing gear in Vanilla and crewing turrets in CE. That gave them a way to practice orders that require several steps before they pay off.
 
-Both v6.2 models continued training through **reinforcement learning** in simulated fights. Vanilla Gear uses the weights from update 350. CE Gear averages the weights from updates 140 and 160 equally. The reward included the outcome, allied casualties and role-specific costs such as damage to a defended base. In Vanilla Gear a win contributes 2 and a loss or timeout contributes 0. Discounting favors an earlier win without making a delayed loss more attractive.
+Both bundled models continued training through **pure reinforcement learning** in simulated fights using KL-matched Simple Policy Optimization (SPO) and late-cosine weight souping (Vanilla Gear v6.6 averages two late polish checkpoints at cosine similarity 0.999998; CE Gear v6.5 averages three late checkpoints at min cosine 0.999991). The reward includes the outcome, allied casualties and role-specific costs such as damage to a defended base. Discounting favors an earlier win without making a delayed loss more attractive.
 
 During training a **critic** estimated future reward across 51 bins from −1 to 3, using the scenario type, team and opponent category as extra context. The game leaves the critic out of the decision loop. The game runs a single C# actor forward pass per decision.
 

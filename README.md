@@ -103,19 +103,24 @@ Each decision model pairs two networks. The [actor](SmarterCombatAI/Brain/ActorI
 
 The actor uses **cross-attention** to relate each destination to the battlefield and **self-attention** to compare movement options with one another. It combines four vectors representing the battlefield, current cell, movement options and ability targets into a single 160-dimensional vector. From this it scores the action type and the choices that go with it, such as a target and attack mode.
 
-### Bundled v6.2 models
+### Bundled models
 
-| Model specification | [Vanilla Gear](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear](Models/brain_ce_v4/model.json) |
+| Model specification | [Vanilla Gear v6.6](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](Models/brain_ce_v4/model.json) |
 | --- | ---: | ---: |
 | Input schema | [`v4_gear` v12](Models/brain_vanilla_v4/schema.json) | [`v4_ce_gear` v13](Models/brain_ce_v4/schema.json) |
 | Input features per decision | 7,417 | 8,019 |
 | Action mask entries | 893 | 973 |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Win predictor parameters | 510,406 | 516,806 |
+| Paired gate vs RimWorld AI | **71.4%** (700/980) | **64.2%** (398/620) |
+| Held-out Unseen-1000 vs RimWorld AI | **73.9%** (543/735) | **69.0%** (321/465) |
+| Win predictor holdout AUC / ECE | **0.8534** / **0.0313** | **0.8302** / **0.0282** |
+
+Full per-scenario win rates, head-to-head series against previous releases, win-predictor breakdowns and parity checks are published in [docs/benchmarks.md](docs/benchmarks.md).
 
 Combat Extended adds ammunition, reload and suppression information. Its actor has four attack modes per target (aimed shot, snapshot, suppressive fire and melee) compared with two in vanilla (primary and melee). Across 40 target slots, that accounts for the 80 extra [action mask entries](docs/actions.md#read-the-action-mask).
 
-The mod runs inference in C# on .NET 10 using [vectorized CPU operations](SmarterCombatAI/Brain/NetworkMath.cs). The weights stay fixed while you play.
+The mod runs inference in C# on .NET 10 using [vectorized CPU operations](SmarterCombatAI/Brain/NetworkMath.cs) and a non-blocking background worker pipeline. The weights stay fixed while you play.
 
 ## [RimWorld Combat Simulator](https://github.com/Pernasua/rimworld-combat-ml)
 
@@ -123,15 +128,15 @@ The combat AI was built from scratch for RimWorld and trained in this standalone
 
 ### How the models learned
 
-Earlier models learned multi-step tasks such as changing equipment through **behavior cloning**. The v6.2 models continued training through **reinforcement learning** in simulated battles against a mix of opponents, including earlier versions of themselves. Rewards accounted for the outcome, allied casualties and role-specific goals such as protecting a base.
+Earlier models learned multi-step tasks such as changing equipment through **behavior cloning**. Current releases continue training through **pure reinforcement learning** in simulated battles against a Hall of Fame of earlier champions and RimWorld's native AI. Rewards account for the outcome, allied casualties and role-specific goals such as protecting a base.
 
-The C++ trainer uses MLX and [Ordered Policy Optimization (OPO)](https://arxiv.org/abs/2611.08936), a variant of Proximal Policy Optimization (PPO). During training, a **critic** estimates future reward across 51 bins to guide policy updates. A separate training step fits the win predictor to simulated battle outcomes.
-
-The 350 training updates that produced [Vanilla Gear v6.2](Models/brain_vanilla_v4/model.json) recorded **11,477,635 pawn decisions** and **13,008 completed battles**. These figures exclude earlier training runs and the separate Combat Extended model.
+The C++ trainer uses MLX with KL-matched [Simple Policy Optimization (SPO)](docs/model.md#how-the-actors-learned) and a 51-bin distributional critic (HL-Gauss) during training, followed by late-cosine weight souping. A separate training step fits the calibrated win predictor to 4,096 simulated battle outcomes.
 
 ## Raid benchmarks
 
-The AI runs on the **CPU**. In the seven-raider test, the game averaged **0.76 ms per simulation tick** with the combat brain on. With two large raids at once, it averaged **7.67 ms**. At normal speed, RimWorld aims for 60 ticks per second, which leaves about **16.67 ms** for each tick.
+The AI runs on the **CPU** with a background observation and SIMD inference pipeline. On RimWorld 1.7 (.NET 10, Intel Core i7-11700K, 32 GB RAM), a **45v60 Vanilla raid** (108 pawns, 60 peak controlled) averaged **4.71 ms per simulation tick** (median 4.13 ms, p95 8.80 ms) compared with 2.96 ms with the brain off. A **195-pawn Combat Extended live colony save** (117 peak controlled, 447 buildings) averaged **7.89 ms per tick** (median 6.96 ms, p95 12.78 ms). At normal speed, RimWorld aims for 60 ticks per second (**16.67 ms** per tick).
+
+See [docs/benchmarks.md](docs/benchmarks.md) for the full combat and performance benchmark tables.
 
 | Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |

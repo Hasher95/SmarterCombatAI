@@ -180,13 +180,17 @@ namespace SmarterCombatAI.Control
             return "the pawn carries no " + drug.defName;
         }
 
-        // FloatMenuOptionProvider_DraftedTend: TendPatient on the patient with the best medicine
-        // the doctor carries, count 1, draftedTend.
+        // FloatMenuOptionProvider_DraftedTend, or CE's Stabilize when CE applies to a bleeding ally.
         private static string FieldTend(Pawn doctor, Pawn patient)
         {
             if (patient == null)
             {
                 return "a field tend needs a patient";
+            }
+
+            if (CeDetector.CodeLoaded && CeDetector.Api.TryOrderStabilize(doctor, patient, out string ceRefusal))
+            {
+                return ceRefusal;
             }
 
             Thing medicine = HealthAIUtility.FindBestMedicine(doctor, patient, onlyUseInventory: true);

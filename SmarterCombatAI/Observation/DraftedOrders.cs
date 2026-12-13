@@ -92,6 +92,11 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
+            if (CeDetector.CodeLoaded && CeDetector.Api.CanStabilize(doctor, patient))
+            {
+                return true;
+            }
+
             if (!patient.health.HasHediffsNeedingTend() || !doctor.CanReach(patient, PathEndMode.ClosestTouch, Danger.Deadly))
             {
                 return false;
@@ -110,7 +115,7 @@ namespace SmarterCombatAI.Observation
 
         // FloatMenuOptionProvider_DraftedTend.IsValidTendTarget, the colony read as the doctor's side
         // (rwsim is_valid_tend_target and of_colony); its drafted test is the player's UI.
-        private static bool ValidTendTarget(Pawn doctor, Pawn patient)
+        internal static bool ValidTendTarget(Pawn doctor, Pawn patient)
         {
             if (patient.Downed)
             {

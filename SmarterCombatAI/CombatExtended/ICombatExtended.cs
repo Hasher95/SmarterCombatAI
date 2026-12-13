@@ -43,6 +43,8 @@ namespace SmarterCombatAI.CombatExtended
         bool CanSwitch(Pawn pawn, Thing weapon);
         string OrderPickup(Pawn pawn, Thing weapon);
         string OrderSwitch(Pawn pawn, Thing weapon);
+        bool CanStabilize(Pawn doctor, Pawn patient);
+        bool TryOrderStabilize(Pawn doctor, Pawn patient, out string refusal);
 
         Thing TurretGun(Building_Turret turret);
         bool? ProjectileOverhead(Building_Turret turret);

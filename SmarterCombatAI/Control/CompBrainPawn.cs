@@ -66,6 +66,9 @@ namespace SmarterCombatAI.Control
         /// <summary>True while an async background forward pass is running for this pawn.</summary>
         internal bool InFlight;
 
+        /// <summary>True while this undrafted colonist is emergently yielding to sheltered peacetime work.</summary>
+        internal bool ShelteredWorkActive;
+
         // Coverage: the tick of the last check (-1 before the first) and what it found outside it ("" when covered).
         internal int CoverageTick = -1;
         internal string CoverageGap = "";
@@ -104,6 +107,7 @@ namespace SmarterCombatAI.Control
             MountHp = 0;
             MountReloading = false;
             MountThreatened = false;
+            ShelteredWorkActive = false;
         }
     }
 

@@ -132,7 +132,9 @@ namespace SmarterCombatAI.Control
         /// </summary>
         public static bool SetIntent(BrainPawnState state, BrainIntent intent, int tick)
         {
-            if (intent.SameAs(state.Intent) && !state.IntentFailed)
+            bool pullFromShelteredWork = state.ShelteredWorkActive && intent.Kind == IntentKind.Move
+                && state.Pawn != null && state.Pawn.Position != intent.Target.Cell;
+            if (intent.SameAs(state.Intent) && !state.IntentFailed && !pullFromShelteredWork)
             {
                 return false;
             }
@@ -149,6 +151,11 @@ namespace SmarterCombatAI.Control
             if (leaving)
             {
                 EndManning(pawn, previous);
+            }
+
+            if (state.ShelteredWorkActive && intent.Kind != IntentKind.Idle)
+            {
+                ShelteredWork.Exit(state, interruptJob: true);
             }
 
             if (RunsIntentJob(pawn))

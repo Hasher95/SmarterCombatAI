@@ -124,6 +124,11 @@ namespace SmarterCombatAI.Control
                 return Actuator.HoldJob();
             }
 
+            if (ShelteredWork.ShouldYield(pawn))
+            {
+                return null;
+            }
+
             BrainIntent intent = state.Intent;
             switch (intent.Kind)
             {

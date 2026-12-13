@@ -70,6 +70,33 @@ namespace SmarterCombatAI.Control
     }
 
     /// <summary>
+    /// Keeps exterior boundary doors facing hostiles forbidden to pass while an undrafted colonist
+    /// is emergently yielding to sheltered peacetime work inside a sealed base.
+    /// </summary>
+    [HarmonyPatch(typeof(ForbidUtility), nameof(ForbidUtility.IsForbiddenToPass))]
+    internal static class Patch_ForbidUtility_IsForbiddenToPass
+    {
+        private static void Postfix(Building_Door t, Pawn pawn, ref bool __result)
+        {
+            if (!__result && ShelteredWork.IsDoorForbidden(pawn, t))
+            {
+                __result = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets player right-click float menus inspect outdoor work options normally while a colonist
+    /// is yielding to sheltered peacetime work (issuing a player order immediately supersedes yield).
+    /// </summary>
+    [HarmonyPatch(typeof(FloatMenuMakerMap), nameof(FloatMenuMakerMap.GetOptions))]
+    internal static class Patch_FloatMenuMakerMap_GetOptions
+    {
+        private static void Prefix() => ShelteredWork.PushUiBypass();
+        private static void Finalizer() => ShelteredWork.PopUiBypass();
+    }
+
+    /// <summary>
     /// The pawn arrived (Pawn_PathFollower.PatherArrived): a decision event. A gear job's walk is part of
     /// the job, which wakes the pawn when it ends (rwsim pather_arrived).
     /// </summary>
@@ -78,7 +105,7 @@ namespace SmarterCombatAI.Control
     {
         private static void Postfix(Pawn ___pawn)
         {
-            if (!GearOrders.OnGearJob(___pawn))
+            if (!GearOrders.OnGearJob(___pawn) && !ShelteredWork.IsActive(___pawn))
             {
                 BrainDirector.NotifyEvent(___pawn, DecisionEvent.Arrived);
             }
@@ -144,6 +171,7 @@ namespace SmarterCombatAI.Control
         private static void Postfix(Pawn __instance, Map map, bool respawningAfterLoad)
         {
             BrainDirector.InvalidateFightGapCache();
+            ShelteredWork.InvalidateMap(map);
             if (BrainDirector.Flying.Remove(__instance) || respawningAfterLoad)
             {
                 return;
@@ -161,6 +189,7 @@ namespace SmarterCombatAI.Control
         private static void Prefix(Pawn __instance)
         {
             BrainDirector.InvalidateFightGapCache();
+            ShelteredWork.InvalidateMap(__instance.MapHeld);
             BrainDirector.NotifyEnemiesOf(__instance, __instance.MapHeld, DecisionEvent.EnemyLeft);
         }
     }
@@ -395,6 +424,7 @@ namespace SmarterCombatAI.Control
         {
             MapGeometryMirror.OnEdificeChanged(___map, ed);
             MapBuildingCache.Invalidate();
+            ShelteredWork.InvalidateMap(___map);
         }
     }
 
@@ -405,6 +435,7 @@ namespace SmarterCombatAI.Control
         {
             MapGeometryMirror.OnEdificeChanged(___map, ed);
             MapBuildingCache.Invalidate();
+            ShelteredWork.InvalidateMap(___map);
         }
     }
 
@@ -418,6 +449,7 @@ namespace SmarterCombatAI.Control
             if (__state && __instance.Open)
             {
                 MapGeometryMirror.OnDoorToggled(__instance);
+                ShelteredWork.InvalidateMap(__instance.Map);
             }
         }
     }
@@ -430,6 +462,7 @@ namespace SmarterCombatAI.Control
             if (__result)
             {
                 MapGeometryMirror.OnDoorToggled(__instance);
+                ShelteredWork.InvalidateMap(__instance.Map);
             }
         }
     }

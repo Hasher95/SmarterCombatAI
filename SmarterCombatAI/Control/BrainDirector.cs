@@ -90,6 +90,7 @@ namespace SmarterCombatAI.Control
             Flying.Clear();
             MapGeometryMirror.ResetStaticCache();
             MapBuildingCache.InvalidateAll();
+            ShelteredWork.ResetStaticCache();
             CompBrainPawn.ResetRegistry();
             uncoveredScanVersion++;
             tierVersion++;
@@ -787,6 +788,7 @@ namespace SmarterCombatAI.Control
                 pawn.carryTracker.TryDropCarriedThing(pawn.Position, ThingPlaceMode.Near, out _);
             }
 
+            ShelteredWork.Exit(state, interruptJob: false);
             state.ClearIntent();
             state.Clock.DropEvents();
             BrainTrace.Simple(TraceKind.Release, pawn, reason ?? "");
@@ -869,6 +871,7 @@ namespace SmarterCombatAI.Control
                 }
 
                 StepCarryOrder(state);
+                ShelteredWork.RefreshPawn(state, tick);
                 state.IntentJobId = Actuator.RunsIntentJob(pawn) ? pawn.CurJob.loadID : -1;
             }
 
@@ -1228,6 +1231,7 @@ namespace SmarterCombatAI.Control
                         EndGearOrder(state);
                         break;
                     case ActionKind.UseAbility:
+                        ShelteredWork.Exit(state, interruptJob: false);
                         note = UseOrders.Use(state, decision.Usable, decision.Target, decision.Destination);
                         if (note != null)
                         {

@@ -37,49 +37,21 @@ namespace SmarterCombatAI.Observation
         public int[] StandingPawnIds = new int[256];
         public int StandingPawnCount;
 
-        public unsafe void Capture(Map map, int tick)
+        public void Capture(Map map, int tick)
         {
             int w = map.Size.x;
             int h = map.Size.z;
             int cells = w * h;
-            if (Cells != cells)
-            {
-                SizeX = w;
-                SizeZ = h;
-                Cells = cells;
-                NormalPathGrid = new int[cells];
-                FencePathGrid = new int[cells];
-                AvoidGrid = new byte[cells];
-            }
-
+            SizeX = w;
+            SizeZ = h;
+            Cells = cells;
             MapUniqueId = map.uniqueID;
             Tick = tick;
-            Geometry = MapGeometryMirror.For(map).GetGeometrySnapshot();
 
-            long intBytes = (long)cells * sizeof(int);
-            void* srcNormal = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.Normal.pathGrid.Grid_Unsafe);
-            void* srcFence = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.FenceBlocked.pathGrid.Grid_Unsafe);
-            fixed (int* dstNormal = NormalPathGrid, dstFence = FencePathGrid)
-            {
-                Buffer.MemoryCopy(srcNormal, dstNormal, intBytes, intBytes);
-                Buffer.MemoryCopy(srcFence, dstFence, intBytes, intBytes);
-            }
-
-            AvoidGrid mapAvoid = map.avoidGrid;
-            if (mapAvoid != null)
-            {
-                HasMapAvoidGrid = true;
-                NativeArray<byte>.ReadOnly avoidNative = mapAvoid.Grid;
-                void* srcAvoid = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(avoidNative);
-                fixed (byte* dstAvoid = AvoidGrid)
-                {
-                    Buffer.MemoryCopy(srcAvoid, dstAvoid, cells, cells);
-                }
-            }
-            else
-            {
-                HasMapAvoidGrid = false;
-            }
+            MapGeometryMirror mirror = MapGeometryMirror.For(map);
+            Geometry = mirror.GetGeometrySnapshot();
+            mirror.GetPathGridsSnapshot(tick, out NormalPathGrid, out FencePathGrid);
+            HasMapAvoidGrid = mirror.GetAvoidGridSnapshot(tick, out AvoidGrid);
 
             StandingPawnCount = 0;
             List<Thing> pawns = map.listerThings.ThingsInGroup(ThingRequestGroup.Pawn);

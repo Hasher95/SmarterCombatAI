@@ -599,11 +599,11 @@ namespace SmarterCombatAI.Observation
         private void Weapon()
         {
             scored.Clear();
-            List<Thing> weapons = map.listerThings.ThingsInGroup(ThingRequestGroup.Weapon);
+            List<Thing> weapons = MapBuildingCache.OrderWeapons(map);
             for (int i = 0; i < weapons.Count; i++)
             {
                 Thing thing = weapons[i];
-                if (thing.TryGetComp<CompEquippable>() == null || ctx.TravelTicks(thing.Position) < 0)
+                if (!thing.Spawned || thing.Destroyed || ctx.TravelTicks(thing.Position) < 0)
                 {
                     continue;
                 }

@@ -43,15 +43,10 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            List<Thing> lying = pawn.Map.listerThings.ThingsInGroup(ThingRequestGroup.Weapon);
-            for (int i = 0; i < lying.Count; i++)
+            if (MapBuildingCache.OrderWeapons(pawn.Map).Count > 0)
             {
-                if (WeaponDescriptions.IsOrderWeapon(lying[i]))
-                {
-                    output.Add(BrainUsable.OfOrder(UsableKind.Pickup));
-                    if (ce) output.Add(BrainUsable.OfOrder(UsableKind.PickupToInventory));
-                    return;
-                }
+                output.Add(BrainUsable.OfOrder(UsableKind.Pickup));
+                if (ce) output.Add(BrainUsable.OfOrder(UsableKind.PickupToInventory));
             }
         }
 

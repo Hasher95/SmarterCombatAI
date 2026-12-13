@@ -16,6 +16,8 @@ namespace SmarterCombatAI.Control
     public static class Coverage
     {
         private static readonly Dictionary<ThingDef, string> RaceGapCache = new Dictionary<ThingDef, string>();
+        private static readonly Dictionary<ThingDef, bool> TrackedRaceCache = new Dictionary<ThingDef, bool>();
+        private static bool trackedRaceCacheCe;
 
         public static CoverageList List => CoverageList.Embedded;
 
@@ -23,8 +25,39 @@ namespace SmarterCombatAI.Control
             List.Has(kind, name) || CeDetector.Active && CoverageList.CombatExtended.Has(kind, name);
 
         /// <summary>Humanlikes are tracked for coverage reporting. Mechs are restricted to combat races in rwsim.</summary>
-        public static bool TrackedRace(ThingDef def) => def.race != null
-            && (def.race.Humanlike || def.race.IsMechanoid && Has(CoverageKind.Race, def.defName));
+        public static bool TrackedRace(ThingDef def)
+        {
+            if (def?.race == null)
+            {
+                return false;
+            }
+
+            if (def.race.Humanlike)
+            {
+                return true;
+            }
+
+            if (!def.race.IsMechanoid)
+            {
+                return false;
+            }
+
+            bool ce = CeDetector.Active;
+            if (trackedRaceCacheCe != ce)
+            {
+                TrackedRaceCache.Clear();
+                trackedRaceCacheCe = ce;
+            }
+
+            if (TrackedRaceCache.TryGetValue(def, out bool cached))
+            {
+                return cached;
+            }
+
+            bool tracked = Has(CoverageKind.Race, def.defName);
+            TrackedRaceCache[def] = tracked;
+            return tracked;
+        }
 
         /// <summary>Vanilla organic animal races covered as hostile manhunter combatants (never brain-driven).</summary>
         public static bool CoveredAnimalRace(ThingDef def) => def.race != null
@@ -40,7 +73,7 @@ namespace SmarterCombatAI.Control
                 return GapOf(pawn);
             }
 
-            BrainPawnState state = pawn.GetComp<CompBrainPawn>()?.State;
+            BrainPawnState state = CompBrainPawn.FastGet(pawn)?.State;
             if (state == null)
             {
                 return GapOf(pawn);

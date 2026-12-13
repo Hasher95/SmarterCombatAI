@@ -1,39 +1,97 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using RimWorld;
 using Verse;
 
 namespace SmarterCombatAI.Observation
 {
     /// <summary>
-    /// Per-map pre-filtered building lists (structures relevant to combat, outfit stands, mannable
-    /// turrets, and blocking edifice presence), invalidated immediately when edifices register or
-    /// deregister, when the artificial-building count changes, or after a short safety interval.
-    /// Avoids scanning thousands of colony beds, tables, walls and floors on every decision.
+    /// Per-map pre-filtered building, explosive-item, and ground order-weapon lists with decoupled
+    /// invalidation (edifice hooks + building count for buildings; ThingGrid item/weapon hooks for
+    /// explosive items and order weapons). Avoids rescanning thousands of colony buildings or
+    /// haulables when unrelated items drop or get hauled.
     /// </summary>
     internal static class MapBuildingCache
     {
-        private const int MaxAgeTicks = 30;
+        private const int MaxAgeTicks = 120;
 
         private static readonly Dictionary<ThingDef, DefFlags> DefCache = new Dictionary<ThingDef, DefFlags>();
+
+        // Buildings cache (decoupled from haulable items and ground weapons).
         private static readonly List<Building> structures = new List<Building>(128);
         private static readonly List<Building_OutfitStand> outfitStands = new List<Building_OutfitStand>(8);
         private static readonly List<Building_Turret> mannableTurrets = new List<Building_Turret>(16);
         private static readonly List<Building> explosiveOrBattery = new List<Building>(16);
         private static readonly List<Building> lifespanImpassable = new List<Building>(16);
-        private static readonly List<Thing> explosiveItems = new List<Thing>(16);
-
-        private static int version;
-        private static Map cachedMap;
-        private static int cachedVersion = -1;
-        private static int cachedTick = -1;
+        private static int buildingVersion;
+        private static Map cachedBuildingMap;
+        private static int cachedBuildingVersion = -1;
+        private static int cachedBuildingTick = -1;
         private static int cachedBuildingCount = -1;
-        private static int cachedHaulableCount = -1;
         private static bool hasBlockingEdifice;
 
-        internal static void Invalidate() => version++;
+        // Shootable ground explosive items cache (invalidated only when an explosive Item registers/deregisters).
+        private static readonly List<Thing> explosiveItems = new List<Thing>(16);
+        private static int explosiveItemVersion;
+        private static Map cachedExplosiveMap;
+        private static int cachedExplosiveVersion = -1;
+        private static int cachedExplosiveTick = -1;
 
-        internal static void EnsureFresh(Map map)
+        // Ground order weapons cache (invalidated only when a ThingDef.IsWeapon registers/deregisters).
+        private static readonly List<Thing> orderWeapons = new List<Thing>(32);
+        private static int weaponVersion;
+        private static Map cachedWeaponMap;
+        private static int cachedWeaponVersion = -1;
+        private static int cachedWeaponTick = -1;
+        private static int cachedWeaponCount = -1;
+
+        internal static void Invalidate() => buildingVersion++;
+
+        internal static void InvalidateAll()
+        {
+            buildingVersion++;
+            explosiveItemVersion++;
+            weaponVersion++;
+            cachedBuildingMap = null;
+            cachedExplosiveMap = null;
+            cachedWeaponMap = null;
+            structures.Clear();
+            outfitStands.Clear();
+            mannableTurrets.Clear();
+            explosiveOrBattery.Clear();
+            lifespanImpassable.Clear();
+            explosiveItems.Clear();
+            orderWeapons.Clear();
+            hasBlockingEdifice = false;
+            cachedBuildingCount = -1;
+            cachedWeaponCount = -1;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void OnThingGridChanged(Thing thing)
+        {
+            if (thing == null)
+            {
+                return;
+            }
+
+            ThingDef def = thing.def;
+            if (def.IsWeapon)
+            {
+                weaponVersion++;
+            }
+
+            if (def.category == ThingCategory.Item && FlagsOf(def).ExplosiveItem)
+            {
+                explosiveItemVersion++;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsOrderWeaponDef(ThingDef def) => def != null && def.IsWeapon && FlagsOf(def).OrderWeapon;
+
+        internal static void EnsureBuildingsFresh(Map map)
         {
             if (map == null)
             {
@@ -42,36 +100,30 @@ namespace SmarterCombatAI.Observation
                 mannableTurrets.Clear();
                 explosiveOrBattery.Clear();
                 lifespanImpassable.Clear();
-                explosiveItems.Clear();
                 hasBlockingEdifice = false;
-                cachedMap = null;
-                cachedHaulableCount = -1;
+                cachedBuildingMap = null;
+                cachedBuildingCount = -1;
                 return;
             }
 
             int tick = Find.TickManager?.TicksGame ?? 0;
             List<Thing> buildings = map.listerThings.ThingsInGroup(ThingRequestGroup.BuildingArtificial);
-            List<Thing> haulables = map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver);
             int count = buildings.Count;
-            int haulCount = haulables.Count;
-            if (cachedMap == map && cachedVersion == version && cachedBuildingCount == count
-                && cachedHaulableCount == haulCount
-                && tick >= cachedTick && tick - cachedTick < MaxAgeTicks)
+            if (cachedBuildingMap == map && cachedBuildingVersion == buildingVersion && cachedBuildingCount == count
+                && tick >= cachedBuildingTick && tick - cachedBuildingTick < MaxAgeTicks)
             {
                 return;
             }
 
-            cachedMap = map;
-            cachedVersion = version;
-            cachedTick = tick;
+            cachedBuildingMap = map;
+            cachedBuildingVersion = buildingVersion;
+            cachedBuildingTick = tick;
             cachedBuildingCount = count;
-            cachedHaulableCount = haulCount;
             structures.Clear();
             outfitStands.Clear();
             mannableTurrets.Clear();
             explosiveOrBattery.Clear();
             lifespanImpassable.Clear();
-            explosiveItems.Clear();
             hasBlockingEdifice = map.listerThings.ThingsInGroup(ThingRequestGroup.Door).Count > 0;
 
             for (int i = 0; i < count; i++)
@@ -113,20 +165,6 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            for (int i = 0; i < haulCount; i++)
-            {
-                Thing item = haulables[i];
-                if (item == null || !item.Spawned || item.Destroyed)
-                {
-                    continue;
-                }
-
-                if (FlagsOf(item.def).ExplosiveItem)
-                {
-                    explosiveItems.Add(item);
-                }
-            }
-
             // Natural rock walls can also block paths on maps without artificial walls/doors.
             if (!hasBlockingEdifice)
             {
@@ -144,45 +182,123 @@ namespace SmarterCombatAI.Observation
             }
         }
 
+        private static void EnsureExplosiveItemsFresh(Map map)
+        {
+            if (map == null)
+            {
+                explosiveItems.Clear();
+                cachedExplosiveMap = null;
+                return;
+            }
+
+            int tick = Find.TickManager?.TicksGame ?? 0;
+            if (cachedExplosiveMap == map && cachedExplosiveVersion == explosiveItemVersion
+                && tick >= cachedExplosiveTick && tick - cachedExplosiveTick < MaxAgeTicks)
+            {
+                return;
+            }
+
+            cachedExplosiveMap = map;
+            cachedExplosiveVersion = explosiveItemVersion;
+            cachedExplosiveTick = tick;
+            explosiveItems.Clear();
+
+            List<Thing> haulables = map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver);
+            for (int i = 0; i < haulables.Count; i++)
+            {
+                Thing item = haulables[i];
+                if (item == null || !item.Spawned || item.Destroyed)
+                {
+                    continue;
+                }
+
+                if (item.def.category == ThingCategory.Item && FlagsOf(item.def).ExplosiveItem)
+                {
+                    explosiveItems.Add(item);
+                }
+            }
+        }
+
+        private static void EnsureOrderWeaponsFresh(Map map)
+        {
+            if (map == null)
+            {
+                orderWeapons.Clear();
+                cachedWeaponMap = null;
+                cachedWeaponCount = -1;
+                return;
+            }
+
+            int tick = Find.TickManager?.TicksGame ?? 0;
+            List<Thing> weapons = map.listerThings.ThingsInGroup(ThingRequestGroup.Weapon);
+            int count = weapons.Count;
+            if (cachedWeaponMap == map && cachedWeaponVersion == weaponVersion && cachedWeaponCount == count
+                && tick >= cachedWeaponTick && tick - cachedWeaponTick < MaxAgeTicks)
+            {
+                return;
+            }
+
+            cachedWeaponMap = map;
+            cachedWeaponVersion = weaponVersion;
+            cachedWeaponTick = tick;
+            cachedWeaponCount = count;
+            orderWeapons.Clear();
+
+            for (int i = 0; i < count; i++)
+            {
+                Thing weapon = weapons[i];
+                if (weapon != null && weapon.Spawned && !weapon.Destroyed && IsOrderWeaponDef(weapon.def))
+                {
+                    orderWeapons.Add(weapon);
+                }
+            }
+        }
+
         internal static List<Building> Structures(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return structures;
         }
 
         internal static List<Building_OutfitStand> OutfitStands(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return outfitStands;
         }
 
         internal static List<Building_Turret> MannableTurrets(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return mannableTurrets;
         }
 
         internal static List<Building> ExplosiveOrBatteryBuildings(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return explosiveOrBattery;
         }
 
         internal static List<Building> LifespanImpassableBuildings(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return lifespanImpassable;
         }
 
         internal static List<Thing> ExplosiveItems(Map map)
         {
-            EnsureFresh(map);
+            EnsureExplosiveItemsFresh(map);
             return explosiveItems;
+        }
+
+        internal static List<Thing> OrderWeapons(Map map)
+        {
+            EnsureOrderWeaponsFresh(map);
+            return orderWeapons;
         }
 
         internal static bool HasBlockingEdifice(Map map)
         {
-            EnsureFresh(map);
+            EnsureBuildingsFresh(map);
             return hasBlockingEdifice;
         }
 
@@ -202,6 +318,7 @@ namespace SmarterCombatAI.Observation
             bool mannable = false;
             bool hasExplosive = false;
             bool hasLifespan = false;
+            bool hasEquippable = false;
             List<CompProperties> comps = def.comps;
             if (comps != null)
             {
@@ -221,9 +338,11 @@ namespace SmarterCombatAI.Observation
                         || isExp;
                     mannable |= typeof(CompMannable).IsAssignableFrom(compClass);
                     hasLifespan |= typeof(CompLifespan).IsAssignableFrom(compClass);
+                    hasEquippable |= typeof(CompEquippable).IsAssignableFrom(compClass);
                 }
             }
 
+            bool isThingWithComps = def.thingClass != null && typeof(ThingWithComps).IsAssignableFrom(def.thingClass);
             var flags = new DefFlags
             {
                 StructureCandidate = turret || door || powerOrExplosive || hasPower,
@@ -232,6 +351,7 @@ namespace SmarterCombatAI.Observation
                 ExplosiveOrBattery = hasExplosive || battery,
                 LifespanImpassable = hasLifespan && def.passability == Traversability.Impassable,
                 ExplosiveItem = def.category == ThingCategory.Item && def.useHitPoints && def.destroyable && hasExplosive,
+                OrderWeapon = def.IsWeapon && hasEquippable && isThingWithComps,
             };
             DefCache[def] = flags;
             return flags;
@@ -245,6 +365,7 @@ namespace SmarterCombatAI.Observation
             public bool ExplosiveOrBattery;
             public bool LifespanImpassable;
             public bool ExplosiveItem;
+            public bool OrderWeapon;
         }
     }
 }

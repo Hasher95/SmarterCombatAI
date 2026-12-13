@@ -143,6 +143,7 @@ namespace SmarterCombatAI.Control
     {
         private static void Postfix(Pawn __instance, Map map, bool respawningAfterLoad)
         {
+            BrainDirector.InvalidateFightGapCache();
             if (BrainDirector.Flying.Remove(__instance) || respawningAfterLoad)
             {
                 return;
@@ -157,7 +158,11 @@ namespace SmarterCombatAI.Control
     [HarmonyPatch(typeof(Pawn), nameof(Pawn.DeSpawn))]
     internal static class Patch_Pawn_DeSpawn
     {
-        private static void Prefix(Pawn __instance) => BrainDirector.NotifyEnemiesOf(__instance, __instance.MapHeld, DecisionEvent.EnemyLeft);
+        private static void Prefix(Pawn __instance)
+        {
+            BrainDirector.InvalidateFightGapCache();
+            BrainDirector.NotifyEnemiesOf(__instance, __instance.MapHeld, DecisionEvent.EnemyLeft);
+        }
     }
 
     /// <summary>A pawn takes off for a jump: it stays driven while in flight.</summary>
@@ -434,7 +439,13 @@ namespace SmarterCombatAI.Control
     {
         private static void Postfix(Map ___map, Thing t)
         {
-            if (t != null && !(t is Pawn) && t.def.passability != Traversability.Standable)
+            if (t == null)
+            {
+                return;
+            }
+
+            MapBuildingCache.OnThingGridChanged(t);
+            if (!(t is Pawn) && t.def.passability != Traversability.Standable)
             {
                 MapGeometryMirror.OnNonStandableThingChanged(___map, t);
             }
@@ -446,10 +457,43 @@ namespace SmarterCombatAI.Control
     {
         private static void Postfix(Map ___map, Thing t)
         {
-            if (t != null && !(t is Pawn) && t.def.passability != Traversability.Standable)
+            if (t == null)
+            {
+                return;
+            }
+
+            MapBuildingCache.OnThingGridChanged(t);
+            if (!(t is Pawn) && t.def.passability != Traversability.Standable)
             {
                 MapGeometryMirror.OnNonStandableThingChanged(___map, t);
             }
         }
+    }
+
+    /// <summary>Bumps MapGeometryMirror path/avoid grid versions so MapTickSnapshot skips 562 KB/tick copies on quiet ticks.</summary>
+    [HarmonyPatch(typeof(PathGrid), nameof(PathGrid.RecalculatePerceivedPathCostAt),
+        new[] { typeof(IntVec3), typeof(bool) }, new[] { ArgumentType.Normal, ArgumentType.Ref })]
+    internal static class Patch_PathGrid_RecalculatePerceivedPathCostAt
+    {
+        private static void Postfix(PathGrid __instance) => MapGeometryMirror.OnPathGridChanged(__instance.map);
+    }
+
+    [HarmonyPatch(typeof(PathGrid), nameof(PathGrid.ReEnableIncrementalDirtying))]
+    internal static class Patch_PathGrid_ReEnableIncrementalDirtying
+    {
+        private static void Postfix(PathGrid __instance) => MapGeometryMirror.OnPathGridChanged(__instance.map);
+    }
+
+    [HarmonyPatch(typeof(AvoidGrid), nameof(AvoidGrid.Regenerate))]
+    internal static class Patch_AvoidGrid_Regenerate
+    {
+        private static void Postfix(AvoidGrid __instance) => MapGeometryMirror.OnAvoidGridChanged(__instance.map);
+    }
+
+    /// <summary>Marks a pawn's ability cooldown state dirty so PollAbilities skips scanning when nothing is cooling.</summary>
+    [HarmonyPatch(typeof(Ability), nameof(Ability.StartCooldown))]
+    internal static class Patch_Ability_StartCooldown
+    {
+        private static void Postfix(Ability __instance) => BrainDirector.NotifyAbilityCooldownStarted(__instance?.pawn);
     }
 }

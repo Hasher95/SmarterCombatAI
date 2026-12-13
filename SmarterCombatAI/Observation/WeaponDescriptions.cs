@@ -22,8 +22,8 @@ namespace SmarterCombatAI.Observation
             public WeaponValues Values;
         }
 
-        /// <summary>A weapon order's weapon: an item with CompEquippable (ThingDef.IsWeapon and TryGetComp&lt;CompEquippable&gt;).</summary>
-        public static bool IsOrderWeapon(Thing thing) => thing.def.IsWeapon && thing.TryGetComp<CompEquippable>() != null;
+        /// <summary>A weapon order's weapon: an item with CompEquippable (ThingDef.IsWeapon and CompEquippable in def.comps).</summary>
+        public static bool IsOrderWeapon(Thing thing) => thing != null && MapBuildingCache.IsOrderWeaponDef(thing.def);
 
         /// <summary>The weapon a pick-up at the cell takes: the first order weapon among the cell's things, else null.</summary>
         public static Thing WeaponAt(Map map, IntVec3 cell)

@@ -34,16 +34,28 @@ namespace SmarterCombatAI.Control
         /// <summary>How often a pawn's coverage is checked again (ticks).</summary>
         public const int CoverageRecheckTicks = 60;
 
+        private const int UncoveredScanIntervalTicks = 15;
+        private const int TierRecheckTicks = 60;
+
         /// <summary>Pawns in a jump's flight: still driven, not on the map, and their take-off and landing are no enemy leaving or entering.</summary>
         internal static readonly HashSet<Pawn> Flying = new HashSet<Pawn>();
 
         private static BrainDirector instance;
+        private static int uncoveredScanVersion;
+        private static int tierVersion;
 
         /// <summary>The driven pawns, for the hot paths' early exits.</summary>
         internal static int ControlledCount;
 
+        private sealed class UncoveredMapCache
+        {
+            public readonly List<Pawn> Pawns = new List<Pawn>(16);
+            public int Tick = -1;
+            public int Version = -1;
+        }
+
         private readonly List<Pawn> scan = new List<Pawn>();
-        private readonly List<Pawn> uncoveredOnMap = new List<Pawn>();
+        private readonly Dictionary<int, UncoveredMapCache> uncoveredCacheByMap = new Dictionary<int, UncoveredMapCache>(4);
         private readonly Dictionary<Faction, Pawn> fightGapBySide = new Dictionary<Faction, Pawn>();
         private readonly Dictionary<Faction, bool> activeThreatBySide = new Dictionary<Faction, bool>();
         private readonly Dictionary<FightKey, int> loggedFightGaps = new Dictionary<FightKey, int>();
@@ -51,6 +63,11 @@ namespace SmarterCombatAI.Control
         private int fightGapTick = -1;
         private Map threatMap;
         private int threatTick = -1;
+        private TierChoice lastEnemyTier;
+        private TierChoice lastPlayerTier;
+        private int lastFloorTicks = -1;
+        private bool lastScaleHuman;
+        private float lastThreatScale = float.NaN;
         private readonly List<BrainPawnState> controlled = new List<BrainPawnState>();
         private readonly List<BrainPawnState> pathFailures = new List<BrainPawnState>();
         private readonly List<Hazard> hazards = new List<Hazard>();
@@ -72,6 +89,26 @@ namespace SmarterCombatAI.Control
             ControlledCount = 0;
             Flying.Clear();
             MapGeometryMirror.ResetStaticCache();
+            MapBuildingCache.InvalidateAll();
+            CompBrainPawn.ResetRegistry();
+            uncoveredScanVersion++;
+            tierVersion++;
+        }
+
+        internal static void InvalidateFightGapCache() => uncoveredScanVersion++;
+
+        internal static void NotifyAbilityCooldownStarted(Pawn pawn)
+        {
+            if (ControlledCount == 0 || pawn == null)
+            {
+                return;
+            }
+
+            BrainPawnState state = BrainControl.StateOf(pawn);
+            if (state != null)
+            {
+                state.AbilityCooldownDirty = true;
+            }
         }
 
         public static BrainDirector Instance => instance;
@@ -273,6 +310,7 @@ namespace SmarterCombatAI.Control
             }
 
             instance.source = next;
+            tierVersion++;
             if (next != null && !BrainControl.Settings.ColonistsAutoEquip)
             {
                 instance.CancelColonistGearJobs();
@@ -404,6 +442,21 @@ namespace SmarterCombatAI.Control
 
         private void RefreshControl(BrainSettings settings, int tick)
         {
+            float threatScale = Find.Storyteller?.difficulty?.threatScale ?? 1f;
+            if (lastEnemyTier != settings.EnemyTier
+                || lastPlayerTier != settings.PlayerSideTier
+                || lastFloorTicks != settings.DecisionFloorTicks
+                || lastScaleHuman != settings.ScaleHumanSkillWithStats
+                || lastThreatScale != threatScale)
+            {
+                lastEnemyTier = settings.EnemyTier;
+                lastPlayerTier = settings.PlayerSideTier;
+                lastFloorTicks = settings.DecisionFloorTicks;
+                lastScaleHuman = settings.ScaleHumanSkillWithStats;
+                lastThreatScale = threatScale;
+                tierVersion++;
+            }
+
             List<Map> maps = Find.Maps;
             for (int m = 0; m < maps.Count; m++)
             {
@@ -439,7 +492,7 @@ namespace SmarterCombatAI.Control
 
         private void Refresh(Pawn pawn, BrainSettings settings, int tick)
         {
-            CompBrainPawn comp = pawn.GetComp<CompBrainPawn>();
+            CompBrainPawn comp = CompBrainPawn.FastGet(pawn);
             if (comp == null)
             {
                 return;
@@ -458,7 +511,12 @@ namespace SmarterCombatAI.Control
             }
             else if (state.Controlled)
             {
-                state.Tier = BrainControl.Tier(pawn, state.Tier);
+                if (state.TierVersion != tierVersion || tick < state.TierTick || tick - state.TierTick >= TierRecheckTicks)
+                {
+                    state.Tier = BrainControl.Tier(pawn, state.Tier);
+                    state.TierTick = tick;
+                    state.TierVersion = tierVersion;
+                }
             }
         }
 
@@ -577,16 +635,6 @@ namespace SmarterCombatAI.Control
                 fightGapMap = map;
                 fightGapTick = tick;
                 fightGapBySide.Clear();
-                uncoveredOnMap.Clear();
-                IReadOnlyList<Pawn> all = map.mapPawns.AllPawnsSpawned;
-                for (int i = 0; i < all.Count; i++)
-                {
-                    Pawn other = all[i];
-                    if (Coverage.CachedGapOf(other, tick, CoverageRecheckTicks).Length > 0)
-                    {
-                        uncoveredOnMap.Add(other);
-                    }
-                }
             }
 
             if (fightGapBySide.TryGetValue(faction, out Pawn found))
@@ -594,22 +642,53 @@ namespace SmarterCombatAI.Control
                 return found;
             }
 
+            int mapId = map.uniqueID;
+            if (!uncoveredCacheByMap.TryGetValue(mapId, out UncoveredMapCache uncoveredCache))
+            {
+                uncoveredCache = new UncoveredMapCache();
+                uncoveredCacheByMap[mapId] = uncoveredCache;
+            }
+
+            if (uncoveredCache.Version != uncoveredScanVersion
+                || tick < uncoveredCache.Tick
+                || tick - uncoveredCache.Tick >= UncoveredScanIntervalTicks)
+            {
+                uncoveredCache.Pawns.Clear();
+                IReadOnlyList<Pawn> all = map.mapPawns.AllPawnsSpawned;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Pawn other = all[i];
+                    if (Coverage.CachedGapOf(other, tick, CoverageRecheckTicks).Length > 0)
+                    {
+                        uncoveredCache.Pawns.Add(other);
+                    }
+                }
+
+                uncoveredCache.Version = uncoveredScanVersion;
+                uncoveredCache.Tick = tick;
+            }
+
+            List<Pawn> uncoveredList = uncoveredCache.Pawns;
+
             // Only active hostile combatants count as enemy fight gaps: peaceful colony animals,
             // non-combat worker mechs, fogged ancient-danger pawns, dormant clusters, and downed
             // enemies do not push a side back to vanilla AI.
             found = null;
-            for (int i = 0; i < uncoveredOnMap.Count && found == null; i++)
+            for (int i = 0; i < uncoveredList.Count && found == null; i++)
             {
-                if (CombatSense.IsActiveHostileCombatant(uncoveredOnMap[i], faction, tick, settings.EngagementMemoryTicks))
+                Pawn other = uncoveredList[i];
+                if (other.Spawned && !other.Destroyed
+                    && CombatSense.IsActiveHostileCombatant(other, faction, tick, settings.EngagementMemoryTicks))
                 {
-                    found = uncoveredOnMap[i];
+                    found = other;
                 }
             }
 
-            for (int i = 0; i < uncoveredOnMap.Count && found == null && !settings.AllowUncoveredAllies; i++)
+            for (int i = 0; i < uncoveredList.Count && found == null && !settings.AllowUncoveredAllies; i++)
             {
-                Pawn other = uncoveredOnMap[i];
-                if (other != pawn && Coverage.OwnSide(other, faction) && CombatSense.Engaged(other, tick, settings.EngagementMemoryTicks))
+                Pawn other = uncoveredList[i];
+                if (other != pawn && other.Spawned && !other.Destroyed
+                    && Coverage.OwnSide(other, faction) && CombatSense.Engaged(other, tick, settings.EngagementMemoryTicks))
                 {
                     found = other;
                 }
@@ -665,10 +744,13 @@ namespace SmarterCombatAI.Control
             state.ClearIntent();
             state.Clock.Reset();
             state.Tier = BrainControl.Tier(pawn);
+            state.TierTick = Find.TickManager?.TicksGame ?? 0;
+            state.TierVersion = tierVersion;
             state.TeamKey = pawn.Faction?.loadID ?? -1;
             state.EffectSignature = CombatSense.EffectSignature(pawn);
             state.LastMeleeThreatId = pawn.mindState.meleeThreat?.thingIDNumber ?? -1;
             state.AbilityCount = -1;
+            state.AbilityCooldownDirty = true;
             PollAbilities(state);
             BrainTrace.Simple(TraceKind.Take, pawn, state.CombatReason.ToString());
 
@@ -808,6 +890,12 @@ namespace SmarterCombatAI.Control
         {
             List<Ability> abilities = state.Pawn.abilities?.AllAbilitiesForReading;
             int count = abilities?.Count ?? 0;
+            if (state.CoolingMask == 0 && !state.AbilityCooldownDirty && state.AbilityCount == count)
+            {
+                return false;
+            }
+
+            state.AbilityCooldownDirty = false;
             int cooling = 0;
             for (int i = 0; i < count && i < 32; i++)
             {

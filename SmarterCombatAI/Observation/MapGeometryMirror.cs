@@ -1,7 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
 using RimWorld;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Verse;
+using Verse.AI;
 
 namespace SmarterCombatAI.Observation
 {
@@ -22,6 +25,7 @@ namespace SmarterCombatAI.Observation
         private static readonly float RadToDeg = 180f / MathF.PI;
 
         private static readonly ConditionalWeakTable<Map, MapGeometryMirror> Mirrors = new();
+        private static volatile bool hasAnyMirrors;
         private static Map lastMap;
         private static MapGeometryMirror lastMirror;
 
@@ -70,12 +74,35 @@ namespace SmarterCombatAI.Observation
         /// <summary>Incremented when any non-pawn static non-standable thing changes on a cell.</summary>
         public int NonStandableVersion;
 
+        /// <summary>Incremented when PathGrid perceived path costs are recalculated on this map.</summary>
+        public int PathGridVersion;
+
+        /// <summary>Incremented when AvoidGrid regenerates on this map.</summary>
+        public int AvoidGridVersion;
+
+        private const int GridRingSize = 8;
+        private const int GridSafetyRefreshTicks = 60;
+
         private readonly Map map;
         private GeometrySnapshot cachedSnapshot;
         private int snapshotLosVer = -1;
         private int snapshotCovVer = -1;
         private int snapshotEdifVer = -1;
         private int snapshotNonStandVer = -1;
+
+        private readonly int[][] normalPathRing = new int[GridRingSize][];
+        private readonly int[][] fencePathRing = new int[GridRingSize][];
+        private int pathRingCursor = -1;
+        private int[] cachedNormalPathGrid;
+        private int[] cachedFencePathGrid;
+        private int cachedPathGridVer = -1;
+        private int cachedPathGridTick = -1;
+
+        private readonly byte[][] avoidGridRing = new byte[GridRingSize][];
+        private int avoidRingCursor = -1;
+        private byte[] cachedAvoidGrid;
+        private int cachedAvoidGridVer = -1;
+        private int cachedAvoidGridTick = -1;
 
         private MapGeometryMirror(Map map)
         {
@@ -94,6 +121,7 @@ namespace SmarterCombatAI.Observation
             StandingPawnId = new int[Cells];
             AnyPawnCount = new byte[Cells];
             RebuildAll();
+            hasAnyMirrors = true;
         }
 
         public static void ResetStaticCache()
@@ -202,6 +230,36 @@ namespace SmarterCombatAI.Observation
             mirror.PathEdificeVersion++;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void OnPathGridChanged(Map map)
+        {
+            if (!hasAnyMirrors || map == null)
+            {
+                return;
+            }
+
+            MapGeometryMirror mirror = TryGet(map);
+            if (mirror != null)
+            {
+                mirror.PathGridVersion++;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void OnAvoidGridChanged(Map map)
+        {
+            if (!hasAnyMirrors || map == null)
+            {
+                return;
+            }
+
+            MapGeometryMirror mirror = TryGet(map);
+            if (mirror != null)
+            {
+                mirror.AvoidGridVersion++;
+            }
+        }
+
         private void RebuildAll()
         {
             Building[] edifices = map.edificeGrid.InnerArray;
@@ -255,6 +313,7 @@ namespace SmarterCombatAI.Observation
             int maxX = Math.Min(SizeX - 1, rect.maxX);
             int minZ = Math.Max(0, rect.minZ);
             int maxZ = Math.Min(SizeZ - 1, rect.maxZ);
+            bool changed = false;
             for (int z = minZ; z <= maxZ; z++)
             {
                 int row = z * SizeX;
@@ -273,16 +332,23 @@ namespace SmarterCombatAI.Observation
                         }
                     }
 
-                    NonStandableStatic[idx] = nonStand;
+                    if (NonStandableStatic[idx] != nonStand)
+                    {
+                        NonStandableStatic[idx] = nonStand;
+                        changed = true;
+                    }
                 }
             }
 
-            NonStandableVersion++;
+            if (changed)
+            {
+                NonStandableVersion++;
+            }
         }
 
         /// <summary>
         /// Returns an immutable copy-on-write snapshot of static map geometry arrays safe to read on
-        /// worker threads with zero copying when geometry has not changed.
+        /// worker threads with zero copying when geometry has not changed, cloning only dirty layers.
         /// </summary>
         public GeometrySnapshot GetGeometrySnapshot()
         {
@@ -295,20 +361,120 @@ namespace SmarterCombatAI.Observation
                 return cachedSnapshot;
             }
 
+            GeometrySnapshot prev = cachedSnapshot;
+            bool losDirty = prev == null || snapshotLosVer != LosVersion;
+            bool covDirty = prev == null || snapshotCovVer != CoverVersion;
+            bool edifDirty = prev == null || snapshotEdifVer != PathEdificeVersion;
+            bool nonStandDirty = prev == null || snapshotNonStandVer != NonStandableVersion;
+
             cachedSnapshot = new GeometrySnapshot(
                 SizeX, SizeZ, LosVersion, CoverVersion,
-                (byte[])CanSeeOver.Clone(),
-                (byte[])HasCover.Clone(),
-                (float[])CoverBlock.Clone(),
-                (byte[])AdjCoverCount.Clone(),
-                (byte[])EdificeBlocksCorner.Clone(),
-                (byte[])IsDoor.Clone(),
-                (byte[])NonStandableStatic.Clone());
+                losDirty ? (byte[])CanSeeOver.Clone() : prev.CanSeeOver,
+                losDirty ? (byte[])HasCover.Clone() : prev.HasCover,
+                covDirty ? (float[])CoverBlock.Clone() : prev.CoverBlock,
+                losDirty ? (byte[])AdjCoverCount.Clone() : prev.AdjCoverCount,
+                edifDirty ? (byte[])EdificeBlocksCorner.Clone() : prev.EdificeBlocksCorner,
+                edifDirty ? (byte[])IsDoor.Clone() : prev.IsDoor,
+                nonStandDirty ? (byte[])NonStandableStatic.Clone() : prev.NonStandableStatic);
             snapshotLosVer = LosVersion;
             snapshotCovVer = CoverVersion;
             snapshotEdifVer = PathEdificeVersion;
             snapshotNonStandVer = NonStandableVersion;
             return cachedSnapshot;
+        }
+
+        /// <summary>
+        /// Returns immutable pooled snapshots of Normal and FenceBlocked path grids, skipping the
+        /// 500 KB/tick native copy whenever PathGridVersion has not changed since the last capture.
+        /// </summary>
+        public unsafe void GetPathGridsSnapshot(int tick, out int[] normalGrid, out int[] fenceGrid)
+        {
+            if (cachedNormalPathGrid != null
+                && cachedPathGridVer == PathGridVersion
+                && tick >= cachedPathGridTick
+                && tick - cachedPathGridTick < GridSafetyRefreshTicks)
+            {
+                normalGrid = cachedNormalPathGrid;
+                fenceGrid = cachedFencePathGrid;
+                return;
+            }
+
+            pathRingCursor = (pathRingCursor + 1) & (GridRingSize - 1);
+            int[] dstNormalArr = normalPathRing[pathRingCursor];
+            int[] dstFenceArr = fencePathRing[pathRingCursor];
+            if (dstNormalArr == null || dstNormalArr.Length != Cells)
+            {
+                dstNormalArr = new int[Cells];
+                normalPathRing[pathRingCursor] = dstNormalArr;
+            }
+
+            if (dstFenceArr == null || dstFenceArr.Length != Cells)
+            {
+                dstFenceArr = new int[Cells];
+                fencePathRing[pathRingCursor] = dstFenceArr;
+            }
+
+            long intBytes = (long)Cells * sizeof(int);
+            void* srcNormal = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.Normal.pathGrid.Grid_Unsafe);
+            void* srcFence = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(map.pathing.FenceBlocked.pathGrid.Grid_Unsafe);
+            fixed (int* dstNormal = dstNormalArr, dstFence = dstFenceArr)
+            {
+                Buffer.MemoryCopy(srcNormal, dstNormal, intBytes, intBytes);
+                Buffer.MemoryCopy(srcFence, dstFence, intBytes, intBytes);
+            }
+
+            cachedNormalPathGrid = dstNormalArr;
+            cachedFencePathGrid = dstFenceArr;
+            cachedPathGridVer = PathGridVersion;
+            cachedPathGridTick = tick;
+            normalGrid = dstNormalArr;
+            fenceGrid = dstFenceArr;
+        }
+
+        /// <summary>
+        /// Returns an immutable pooled snapshot of the map's AvoidGrid (triggering RimWorld's lazy
+        /// Regenerate if dirty before checking AvoidGridVersion), skipping the 62.5 KB/tick copy on
+        /// quiet ticks.
+        /// </summary>
+        public unsafe bool GetAvoidGridSnapshot(int tick, out byte[] avoidGrid)
+        {
+            AvoidGrid mapAvoid = map.avoidGrid;
+            if (mapAvoid == null)
+            {
+                avoidGrid = null;
+                return false;
+            }
+
+            // Read Grid first so RimWorld calls Regenerate() (bumping AvoidGridVersion) if dirty.
+            NativeArray<byte>.ReadOnly avoidNative = mapAvoid.Grid;
+            if (cachedAvoidGrid != null
+                && cachedAvoidGridVer == AvoidGridVersion
+                && tick >= cachedAvoidGridTick
+                && tick - cachedAvoidGridTick < GridSafetyRefreshTicks)
+            {
+                avoidGrid = cachedAvoidGrid;
+                return true;
+            }
+
+            avoidRingCursor = (avoidRingCursor + 1) & (GridRingSize - 1);
+            byte[] dstAvoidArr = avoidGridRing[avoidRingCursor];
+            if (dstAvoidArr == null || dstAvoidArr.Length != Cells)
+            {
+                dstAvoidArr = new byte[Cells];
+                avoidGridRing[avoidRingCursor] = dstAvoidArr;
+            }
+
+            void* srcAvoid = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(avoidNative);
+            fixed (byte* dstAvoid = dstAvoidArr)
+            {
+                Buffer.MemoryCopy(srcAvoid, dstAvoid, Cells, Cells);
+            }
+
+            cachedAvoidGrid = dstAvoidArr;
+            cachedAvoidGridVer = AvoidGridVersion;
+            cachedAvoidGridTick = tick;
+            avoidGrid = dstAvoidArr;
+            return true;
         }
 
         public void InvalidateStandingPawns() => standingPawnTick = -1;
@@ -466,6 +632,7 @@ namespace SmarterCombatAI.Observation
             int minZ = Math.Max(0, rect.minZ);
             int maxZ = Math.Min(SizeZ - 1, rect.maxZ);
             bool losChanged = false;
+            bool edifChanged = false;
 
             for (int z = minZ; z <= maxZ; z++)
             {
@@ -481,10 +648,21 @@ namespace SmarterCombatAI.Observation
                         losChanged = true;
                     }
 
-                    EdificeBlocksCorner[idx] = (ed != null && (ed.def.Fillage == FillCategory.Full || ed.def.IsFence))
+                    byte newCorner = (ed != null && (ed.def.Fillage == FillCategory.Full || ed.def.IsFence))
                         ? (byte)1
                         : (byte)0;
-                    IsDoor[idx] = ed is Building_Door ? (byte)1 : (byte)0;
+                    if (EdificeBlocksCorner[idx] != newCorner)
+                    {
+                        EdificeBlocksCorner[idx] = newCorner;
+                        edifChanged = true;
+                    }
+
+                    byte newDoor = ed is Building_Door ? (byte)1 : (byte)0;
+                    if (IsDoor[idx] != newDoor)
+                    {
+                        IsDoor[idx] = newDoor;
+                        edifChanged = true;
+                    }
                 }
             }
 
@@ -492,6 +670,11 @@ namespace SmarterCombatAI.Observation
             {
                 LosVersion++;
                 SightCache.GeometryVersion++;
+            }
+
+            if (edifChanged)
+            {
+                PathEdificeVersion++;
             }
         }
 

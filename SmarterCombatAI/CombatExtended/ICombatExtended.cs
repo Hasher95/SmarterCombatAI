@@ -33,6 +33,7 @@ namespace SmarterCombatAI.CombatExtended
 
         void PrepareDemoLoadout(Pawn pawn);
         void AppendAmmoOrders(Pawn pawn, List<BrainUsable> output);
+        bool TryDescribeCePack(VerbProperties props, out ushort effects, out float effectRadius);
         bool AmmoReady(Pawn pawn, BrainUsable usable);
         AbilityRowValues AmmoRow(Pawn pawn, BrainUsable usable);
         string OrderAmmo(Pawn pawn, BrainUsable usable);

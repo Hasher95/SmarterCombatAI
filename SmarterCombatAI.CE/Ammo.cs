@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using CombatExtended;
@@ -20,6 +21,59 @@ namespace SmarterCombatAI.CombatExtended
         public ThingDef SelectedAmmo(Pawn pawn) => Ammo(pawn)?.SelectedAmmo;
 
         public bool Reloading(Pawn pawn) => pawn.CurJobDef == CE_JobDefOf.ReloadWeapon;
+
+        public bool TryDescribeCePack(VerbProperties props, out ushort effects, out float effectRadius)
+        {
+            effects = 0;
+            effectRadius = 0f;
+            Type verbClass = props?.verbClass;
+            if (verbClass != typeof(Verb_LaunchProjectileStaticCE) && verbClass != typeof(Verb_ShootCEOneUseStatic))
+            {
+                return false;
+            }
+
+            ThingDef projectile = props.defaultProjectile;
+            if (projectile?.projectile == null)
+            {
+                return false;
+            }
+
+            if (typeof(ProjectileCE_SpawnsThing).IsAssignableFrom(projectile.thingClass))
+            {
+                ThingDef spawned = projectile.projectile.spawnsThingDef;
+                if (spawned == null)
+                {
+                    return false;
+                }
+
+                if (typeof(Building_TurretGun).IsAssignableFrom(spawned.thingClass)
+                    || typeof(Building_TurretGunCE).IsAssignableFrom(spawned.thingClass))
+                {
+                    effects = EffectFamilies.Bit(EffectFamily.SpawnTurret);
+                    effectRadius = projectile.projectile.explosionRadius;
+                    return true;
+                }
+
+                CompProperties_DisruptorFlare flare = spawned.GetCompProperties<CompProperties_DisruptorFlare>();
+                if (flare != null)
+                {
+                    effects = (ushort)(EffectFamilies.Bit(EffectFamily.Stun) | EffectFamilies.Bit(EffectFamily.Debuff));
+                    effectRadius = flare.radius;
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (projectile.projectile.damageDef != null)
+            {
+                effects = EffectFamilies.Bit(EffectFamily.Damage);
+                effectRadius = projectile.projectile.explosionRadius;
+                return true;
+            }
+
+            return false;
+        }
 
         public void AppendAmmoOrders(Pawn pawn, List<BrainUsable> output)
         {

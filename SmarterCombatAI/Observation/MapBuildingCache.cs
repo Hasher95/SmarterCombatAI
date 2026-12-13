@@ -21,12 +21,14 @@ namespace SmarterCombatAI.Observation
         private static readonly List<Building_Turret> mannableTurrets = new List<Building_Turret>(16);
         private static readonly List<Building> explosiveOrBattery = new List<Building>(16);
         private static readonly List<Building> lifespanImpassable = new List<Building>(16);
+        private static readonly List<Thing> explosiveItems = new List<Thing>(16);
 
         private static int version;
         private static Map cachedMap;
         private static int cachedVersion = -1;
         private static int cachedTick = -1;
         private static int cachedBuildingCount = -1;
+        private static int cachedHaulableCount = -1;
         private static bool hasBlockingEdifice;
 
         internal static void Invalidate() => version++;
@@ -40,15 +42,20 @@ namespace SmarterCombatAI.Observation
                 mannableTurrets.Clear();
                 explosiveOrBattery.Clear();
                 lifespanImpassable.Clear();
+                explosiveItems.Clear();
                 hasBlockingEdifice = false;
                 cachedMap = null;
+                cachedHaulableCount = -1;
                 return;
             }
 
             int tick = Find.TickManager?.TicksGame ?? 0;
             List<Thing> buildings = map.listerThings.ThingsInGroup(ThingRequestGroup.BuildingArtificial);
+            List<Thing> haulables = map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver);
             int count = buildings.Count;
+            int haulCount = haulables.Count;
             if (cachedMap == map && cachedVersion == version && cachedBuildingCount == count
+                && cachedHaulableCount == haulCount
                 && tick >= cachedTick && tick - cachedTick < MaxAgeTicks)
             {
                 return;
@@ -58,11 +65,13 @@ namespace SmarterCombatAI.Observation
             cachedVersion = version;
             cachedTick = tick;
             cachedBuildingCount = count;
+            cachedHaulableCount = haulCount;
             structures.Clear();
             outfitStands.Clear();
             mannableTurrets.Clear();
             explosiveOrBattery.Clear();
             lifespanImpassable.Clear();
+            explosiveItems.Clear();
             hasBlockingEdifice = map.listerThings.ThingsInGroup(ThingRequestGroup.Door).Count > 0;
 
             for (int i = 0; i < count; i++)
@@ -101,6 +110,20 @@ namespace SmarterCombatAI.Observation
                 if (flags.LifespanImpassable)
                 {
                     lifespanImpassable.Add(building);
+                }
+            }
+
+            for (int i = 0; i < haulCount; i++)
+            {
+                Thing item = haulables[i];
+                if (item == null || !item.Spawned || item.Destroyed)
+                {
+                    continue;
+                }
+
+                if (FlagsOf(item.def).ExplosiveItem)
+                {
+                    explosiveItems.Add(item);
                 }
             }
 
@@ -149,6 +172,12 @@ namespace SmarterCombatAI.Observation
         {
             EnsureFresh(map);
             return lifespanImpassable;
+        }
+
+        internal static List<Thing> ExplosiveItems(Map map)
+        {
+            EnsureFresh(map);
+            return explosiveItems;
         }
 
         internal static bool HasBlockingEdifice(Map map)
@@ -202,6 +231,7 @@ namespace SmarterCombatAI.Observation
                 MannableTurret = turret && mannable,
                 ExplosiveOrBattery = hasExplosive || battery,
                 LifespanImpassable = hasLifespan && def.passability == Traversability.Impassable,
+                ExplosiveItem = def.category == ThingCategory.Item && def.useHitPoints && def.destroyable && hasExplosive,
             };
             DefCache[def] = flags;
             return flags;
@@ -214,6 +244,7 @@ namespace SmarterCombatAI.Observation
             public bool MannableTurret;
             public bool ExplosiveOrBattery;
             public bool LifespanImpassable;
+            public bool ExplosiveItem;
         }
     }
 }

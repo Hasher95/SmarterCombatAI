@@ -213,33 +213,12 @@ namespace SmarterCombatAI.Observation
         }
 
         /// <summary>
-        /// A pack verb whose use the simulator runs (rwsim combat pack_effect, vanilla): the smokepop
-        /// belt, the low-shield pack's broadshield, the firefoam pop, the jump pack, and a launcher whose
-        /// Projectile_SpawnsThing capsule spawns a turret (the turret pack).
+        /// A pack verb whose use the simulator runs (rwsim combat pack_effect): the smokepop belt,
+        /// the low-shield pack's broadshield, the firefoam pop, the tox pack, the jump pack, static
+        /// launchers spawning turrets, hunter drones or disruptor flares, and CE static pack launchers.
         /// </summary>
-        public static bool IsPackVerb(VerbProperties props)
-        {
-            Type verbClass = props.verbClass;
-            if (verbClass == typeof(Verb_SmokePop) || verbClass == typeof(Verb_DeployBroadshield)
-                || verbClass == typeof(Verb_FirefoamPop) || verbClass == typeof(Verb_Jump))
-            {
-                return true;
-            }
-
-            if (verbClass != typeof(Verb_LaunchProjectileStatic) && verbClass != typeof(Verb_LaunchProjectileStaticOneUse))
-            {
-                return false;
-            }
-
-            ThingDef projectile = props.defaultProjectile;
-            if (projectile?.projectile == null || !typeof(Projectile_SpawnsThing).IsAssignableFrom(projectile.thingClass))
-            {
-                return false;
-            }
-
-            ThingDef spawned = projectile.projectile.spawnsThingDef;
-            return spawned != null && typeof(Building_TurretGun).IsAssignableFrom(spawned.thingClass);
-        }
+        public static bool IsPackVerb(VerbProperties props) =>
+            UsableQueries.TryDescribePack(props, null, out _, out _);
 
         /// <summary>A combat enhancing drug (CompProperties_Drug.isCombatEnhancingDrug) that can be ingested.</summary>
         public static bool IsCombatDrug(ThingDef def) => def != null && def.ingestible != null && PawnReader.IsCombatEnhancingDrugDef(def);

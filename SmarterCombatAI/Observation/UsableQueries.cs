@@ -108,6 +108,110 @@ namespace SmarterCombatAI.Observation
             return values;
         }
 
+        internal static bool TryDescribePack(VerbProperties props, Thing apparel, out ushort effects, out float effectRadius)
+        {
+            effects = 0;
+            effectRadius = 0f;
+            Type verbClass = props?.verbClass;
+            if (verbClass == null)
+            {
+                return false;
+            }
+
+            if (verbClass == typeof(Verb_SmokePop))
+            {
+                effects = EffectFamilies.Bit(EffectFamily.Smoke);
+                effectRadius = apparel != null ? apparel.GetStatValue(StatDefOf.PackRadius) : 0f;
+                return true;
+            }
+
+            if (verbClass == typeof(Verb_DeployBroadshield))
+            {
+                effects = EffectFamilies.Bit(EffectFamily.ShieldBubble);
+                effectRadius = ThingDefOf.BroadshieldProjector?.GetCompProperties<CompProperties_ProjectileInterceptor>()?.radius ?? 0f;
+                return true;
+            }
+
+            if (verbClass == typeof(Verb_FirefoamPop))
+            {
+                effects = EffectFamilies.Bit(EffectFamily.Firefoam);
+                effectRadius = apparel?.TryGetComp<CompExplosive>()?.ExplosiveRadius() ?? 0f;
+                return true;
+            }
+
+            if (verbClass == typeof(Verb_DeployToxPack))
+            {
+                effects = (ushort)(EffectFamilies.Bit(EffectFamily.Damage) | EffectFamilies.Bit(EffectFamily.Debuff));
+                CompProperties_ReleaseGas releaseGas = apparel?.def.GetCompProperties<CompProperties_ReleaseGas>();
+                effectRadius = releaseGas != null && releaseGas.cellsToFill > 0f
+                    ? Mathf.Sqrt(releaseGas.cellsToFill / Mathf.PI)
+                    : 0f;
+                return true;
+            }
+
+            if (verbClass == typeof(Verb_Jump))
+            {
+                effects = EffectFamilies.Bit(EffectFamily.TeleportOrJump);
+                return true;
+            }
+
+            if (verbClass == typeof(Verb_LaunchProjectileStatic)
+                || verbClass == typeof(Verb_LaunchProjectileStaticOneUse)
+                || verbClass == typeof(Verb_LaunchProjectileStaticPsychic))
+            {
+                ThingDef projectile = props.defaultProjectile;
+                if (projectile?.projectile == null)
+                {
+                    return false;
+                }
+
+                if (typeof(Projectile_SpawnsThing).IsAssignableFrom(projectile.thingClass))
+                {
+                    ThingDef spawned = projectile.projectile.spawnsThingDef;
+                    if (spawned == null)
+                    {
+                        return false;
+                    }
+
+                    if (typeof(Building_TurretGun).IsAssignableFrom(spawned.thingClass))
+                    {
+                        effects = EffectFamilies.Bit(EffectFamily.SpawnTurret);
+                        effectRadius = projectile.projectile.explosionRadius;
+                        return true;
+                    }
+
+                    CompProperties_DisruptorFlare flare = spawned.GetCompProperties<CompProperties_DisruptorFlare>();
+                    if (flare != null)
+                    {
+                        effects = (ushort)(EffectFamilies.Bit(EffectFamily.Stun) | EffectFamilies.Bit(EffectFamily.Debuff));
+                        effectRadius = flare.radius;
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                if (typeof(Projectile_SpawnsPawn).IsAssignableFrom(projectile.thingClass)
+                    || typeof(Projectile_SpawnsPawnZeroAge).IsAssignableFrom(projectile.thingClass))
+                {
+                    PawnKindDef kind = projectile.projectile.spawnsPawnKind;
+                    CompProperties_HunterDrone drone = kind?.race?.GetCompProperties<CompProperties_HunterDrone>();
+                    if (drone != null)
+                    {
+                        effects = (ushort)(EffectFamilies.Bit(EffectFamily.SpawnTurret) | EffectFamilies.Bit(EffectFamily.Damage));
+                        effectRadius = drone.explosionRadius;
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                return false;
+            }
+
+            return CeDetector.CodeLoaded && CeDetector.Api.TryDescribeCePack(props, out effects, out effectRadius);
+        }
+
         private static AbilityRowValues PackRow(Pawn pawn, Verb verb, bool ready)
         {
             VerbProperties props = verb.verbProps;
@@ -127,38 +231,11 @@ namespace SmarterCombatAI.Observation
             else
             {
                 values.TargetMode = props.targetParams.canTargetLocations ? TargetMode.Cell : TargetMode.PawnAny;
-                values.Range = verb.EffectiveRange;
+                values.Range = CeDetector.CodeLoaded ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
                 values.NeedsLineOfSight = props.requireLineOfSight;
             }
 
-            Type verbClass = props.verbClass;
-            if (verbClass == typeof(Verb_SmokePop))
-            {
-                values.Effects = EffectFamilies.Bit(EffectFamily.Smoke);
-                values.EffectRadius = apparel.GetStatValue(StatDefOf.PackRadius);
-            }
-            else if (verbClass == typeof(Verb_DeployBroadshield))
-            {
-                values.Effects = EffectFamilies.Bit(EffectFamily.ShieldBubble);
-                values.EffectRadius = ThingDefOf.BroadshieldProjector.GetCompProperties<CompProperties_ProjectileInterceptor>().radius;
-            }
-            else if (verbClass == typeof(Verb_FirefoamPop))
-            {
-                values.Effects = EffectFamilies.Bit(EffectFamily.Firefoam);
-                values.EffectRadius = apparel.TryGetComp<CompExplosive>()?.ExplosiveRadius() ?? 0f;
-            }
-            else if (verbClass == typeof(Verb_Jump))
-            {
-                values.Effects = EffectFamilies.Bit(EffectFamily.TeleportOrJump);
-            }
-            else
-            {
-                // A static launcher whose capsule spawns a turret (Usables.IsPackVerb): its
-                // explosionRadius, which the game keeps equal to the turret gun's range.
-                values.Effects = EffectFamilies.Bit(EffectFamily.SpawnTurret);
-                values.EffectRadius = props.defaultProjectile.projectile.explosionRadius;
-            }
-
+            TryDescribePack(props, apparel, out values.Effects, out values.EffectRadius);
             return values;
         }
 
@@ -533,7 +610,10 @@ namespace SmarterCombatAI.Observation
             bool valid = verb is Verb_LaunchProjectileStaticOneUse oneUse
                 ? StaticLaunchValidate(oneUse, target, false) && target.Cell.GetFirstBuilding(pawn.Map) == null && target.Cell.Standable(pawn.Map)
                 : verb.ValidateTarget(target, showMessages: false);
-            if (!valid || (!(target.Thing is Pawn) && !verb.IsMeleeAttack && !verb.CanHitTarget(target)))
+            bool canHit = CeDetector.CodeLoaded
+                ? CeDetector.Api.CanHitTargetFrom(verb, pawn.Position, target)
+                : verb.CanHitTarget(target);
+            if (!valid || (!(target.Thing is Pawn) && !verb.IsMeleeAttack && !canHit))
             {
                 return false;
             }

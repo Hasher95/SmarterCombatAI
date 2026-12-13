@@ -113,7 +113,8 @@ namespace SmarterCombatAI.CombatExtended
                 return FastShoot;
             }
 
-            if (verbType == typeof(Verb_LaunchProjectileCE))
+            if (verbType == typeof(Verb_LaunchProjectileCE)
+                || verbType == typeof(Verb_LaunchProjectileStaticCE))
             {
                 return FastLaunch;
             }

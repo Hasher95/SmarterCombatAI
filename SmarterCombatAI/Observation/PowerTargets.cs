@@ -46,8 +46,7 @@ namespace SmarterCombatAI.Observation
 
         public void Read(DecisionContext context, ref StructureInfo structure)
         {
-            Building building = structure.Thing;
-            if (structure.Relation != StructureRelation.Hostile || !IsExposed(building.def))
+            if (!(structure.Thing is Building building) || structure.Relation != StructureRelation.Hostile || !IsExposed(building.def))
             {
                 return;
             }

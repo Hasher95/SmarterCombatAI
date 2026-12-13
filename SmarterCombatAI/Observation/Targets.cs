@@ -18,7 +18,7 @@ namespace SmarterCombatAI.Observation
     /// <summary>One relevant structure and what makes it relevant (rwsim env/targets.hpp StructureInfo).</summary>
     public struct StructureInfo
     {
-        public Building Thing;
+        public Thing Thing;
         public StructureRelation Relation;
 
         /// <summary>A turret (BuildingProperties.IsTurret).</summary>
@@ -204,6 +204,24 @@ namespace SmarterCombatAI.Observation
                 {
                     Consider(context, blocker, hasCover, hasBlockers);
                 }
+            }
+
+            List<Thing> explosiveItems = MapBuildingCache.ExplosiveItems(context.Map);
+            for (int i = 0; i < explosiveItems.Count; i++)
+            {
+                Thing item = explosiveItems[i];
+                if (!item.Spawned || item.Destroyed)
+                {
+                    continue;
+                }
+
+                Structures.Add(new StructureInfo
+                {
+                    Thing = item,
+                    PowerOrExplosive = true,
+                    Flammable = item.FlammableNow,
+                    Relation = RelationOf(context, item),
+                });
             }
 
             Order.Origin = context.Pawn.Position;
@@ -515,7 +533,7 @@ namespace SmarterCombatAI.Observation
             }
 
             private static int Priority(StructureInfo info) =>
-                info.Turret || info.PathBlocker ? 0 : info.PoweredDefenses > 0 ? 1 : info.Door ? 2 : 3;
+                info.Turret || info.PathBlocker ? 0 : info.PoweredDefenses > 0 ? 1 : (info.Door || (info.PowerOrExplosive && !(info.Thing is Building))) ? 2 : 3;
         }
 
         private struct DefStructureFlags

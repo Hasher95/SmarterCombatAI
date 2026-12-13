@@ -100,12 +100,12 @@ namespace SmarterCombatAI.Observation.Families
             for (int row = 0; row < rows.Count; row++)
             {
                 StructureInfo info = builder.Targets.Structures[row];
-                Building building = info.Thing;
+                Thing thing = info.Thing;
                 RowWriter w = rows.Writer(row);
-                w.RelPos(pos, building.Position.x - pawn.Position.x, building.Position.z - pawn.Position.z);
+                w.RelPos(pos, thing.Position.x - pawn.Position.x, thing.Position.z - pawn.Position.z);
                 w.OneHot(relation, (int)info.Relation);
-                float max = building.GetStatValue(StatDefOf.MaxHitPoints, applyPostProcess: true, cacheStaleAfterTicks: 10);
-                w.Linear(hpFraction, max > 0f ? UnityEngine.Mathf.Clamp01(building.HitPoints / max) : 0f);
+                float max = thing.GetStatValue(StatDefOf.MaxHitPoints, applyPostProcess: true, cacheStaleAfterTicks: 10);
+                w.Linear(hpFraction, max > 0f ? UnityEngine.Mathf.Clamp01(thing.HitPoints / max) : 0f);
                 w.Log1p(maxHp, max);
                 w.Flag(turret, info.Turret);
                 w.Flag(door, info.Door);
@@ -119,15 +119,15 @@ namespace SmarterCombatAI.Observation.Families
                 w.Log1p(poweredDefenses, info.PoweredDefenses);
                 if (oxygenPump.Present && PawnReader.InVacuum(builder.Context.Map))
                 {
-                    bool pump = building.GetComp<CompOxygenPusher>() != null;
-                    bool barrier = building is Building_VacBarrier;
+                    bool pump = thing.TryGetComp<CompOxygenPusher>() != null;
+                    bool barrier = thing is Building_VacBarrier;
                     w.Flag(oxygenPump, pump);
                     w.Flag(vacuumBarrier, barrier);
-                    w.Flag(lifeSupportPowered, (pump || barrier) && building.GetComp<CompPowerTrader>()?.PowerOn == true);
+                    w.Flag(lifeSupportPowered, (pump || barrier) && thing.TryGetComp<CompPowerTrader>()?.PowerOn == true);
                 }
-                w.Linear(fillPercent, building.def.fillPercent);
-                w.Flag(impassable, building.def.passability == Traversability.Impassable);
-                if (building is Building_Door buildingDoor)
+                w.Linear(fillPercent, thing.def.fillPercent);
+                w.Flag(impassable, thing.def.passability == Traversability.Impassable);
+                if (thing is Building_Door buildingDoor)
                 {
                     w.Flag(doorOpen, buildingDoor.Open);
                     w.Ticks(ticksToOpen, buildingDoor.Open ? 0 : buildingDoor.TicksToOpenNow);
@@ -135,7 +135,7 @@ namespace SmarterCombatAI.Observation.Families
                     w.Flag(freePassage, buildingDoor.FreePassage);
                 }
 
-                if (info.Turret && building is Building_TurretGun gun && gun.AttackVerb != null)
+                if (info.Turret && thing is Building_TurretGun gun && gun.AttackVerb != null)
                 {
                     w.Flag(turretActive, TurretCanFire(gun));
                     w.Linear(turretRange, gun.AttackVerb.EffectiveRange);
@@ -148,10 +148,10 @@ namespace SmarterCombatAI.Observation.Families
                 w.Flag(canMeleeNow, AttackMask.Allows(builder.Frame, "structure", row, "melee"));
                 if (builder.UsesCombatExtended)
                 {
-                    float height = CeCover.CoverHeight(building);
+                    float height = CeCover.CoverHeight(thing);
                     w.Linear(coverHeight, height);
-                    w.Flag(embrasure, CeCover.Embrasure(building));
-                    w.Flag(blocksStandingOnly, building.def.Fillage == FillCategory.Partial
+                    w.Flag(embrasure, CeCover.Embrasure(thing));
+                    w.Flag(blocksStandingOnly, thing.def.Fillage == FillCategory.Partial
                         && height < CeDetector.Api.StandingShotHeight(pawn));
                 }
             }

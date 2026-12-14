@@ -3,6 +3,7 @@ using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using Verse;
 using Verse.AI;
+using Verse.AI.Group;
 
 namespace SmarterCombatAI.Control
 {
@@ -94,6 +95,36 @@ namespace SmarterCombatAI.Control
             return false;
         }
 
+        /// <summary>
+        /// Collects every hostile, standing, active combat threat on <paramref name="map"/> for
+        /// <paramref name="faction"/> into <paramref name="dest"/> using the exact filter of
+        /// <see cref="HasActiveThreat"/>.
+        /// </summary>
+        public static void CollectActiveThreats(Map map, Faction faction, int tick, int engagementMemoryTicks, List<Thing> dest)
+        {
+            dest.Clear();
+            if (faction == null || map == null)
+            {
+                return;
+            }
+
+            foreach (IAttackTarget target in map.attackTargetsCache.TargetsHostileToFaction(faction))
+            {
+                Thing thing = target.Thing;
+                if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, faction))
+                {
+                    continue;
+                }
+
+                if (thing is Pawn other && (other.Downed || IsPeacefulColonyNonCombatant(other, tick, engagementMemoryTicks)))
+                {
+                    continue;
+                }
+
+                dest.Add(thing);
+            }
+        }
+
         /// <summary>The nearest hostile pawn that is an active threat and not downed, or null.</summary>
         public static Pawn NearestStandingEnemy(Pawn pawn)
         {
@@ -145,6 +176,35 @@ namespace SmarterCombatAI.Control
             }
 
             return attacker is Building_Turret turret && turret.CurrentTarget.Thing == victim;
+        }
+
+        /// <summary>Whether the attacker aims at, attacks or has chosen to fight any pawn in <paramref name="lord"/>.</summary>
+        public static bool TargetsAnyInLord(Thing attacker, Lord lord)
+        {
+            if (attacker == null || lord == null)
+            {
+                return false;
+            }
+
+            if (attacker is Pawn pawn)
+            {
+                if (pawn.mindState?.enemyTarget is Pawn enemyTarget && enemyTarget.GetLord() == lord)
+                {
+                    return true;
+                }
+
+                if (pawn.stances?.curStance is Stance_Busy busy && busy.focusTarg.Thing is Pawn stanceTarget && stanceTarget.GetLord() == lord)
+                {
+                    return true;
+                }
+
+                Job job = pawn.CurJob;
+                return job != null && job.targetA.Thing is Pawn jobTarget
+                                   && (job.def == JobDefOf.AttackStatic || job.def == JobDefOf.AttackMelee || job.def == JobDefOf.UseVerbOnThing)
+                                   && jobTarget.GetLord() == lord;
+            }
+
+            return attacker is Building_Turret turret && turret.CurrentTarget.Thing is Pawn turretTarget && turretTarget.GetLord() == lord;
         }
 
         /// <summary>

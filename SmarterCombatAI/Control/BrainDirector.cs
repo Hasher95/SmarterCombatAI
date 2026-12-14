@@ -54,10 +54,20 @@ namespace SmarterCombatAI.Control
             public int Version = -1;
         }
 
+        private struct LordEngagementSummary
+        {
+            public int MinTicksSinceHarmed;
+            public int MinTicksSinceAttacked;
+            public bool AnyTargeted;
+        }
+
         private readonly List<Pawn> scan = new List<Pawn>();
         private readonly Dictionary<int, UncoveredMapCache> uncoveredCacheByMap = new Dictionary<int, UncoveredMapCache>(4);
         private readonly Dictionary<Faction, Pawn> fightGapBySide = new Dictionary<Faction, Pawn>();
         private readonly Dictionary<Faction, bool> activeThreatBySide = new Dictionary<Faction, bool>();
+        private readonly Dictionary<Faction, List<Thing>> activeThreatsBySide = new Dictionary<Faction, List<Thing>>();
+        private readonly HashSet<Faction> activeThreatsPopulated = new HashSet<Faction>();
+        private readonly Dictionary<int, LordEngagementSummary> lordSummaryById = new Dictionary<int, LordEngagementSummary>();
         private readonly Dictionary<FightKey, int> loggedFightGaps = new Dictionary<FightKey, int>();
         private Map fightGapMap;
         private int fightGapTick = -1;
@@ -483,6 +493,8 @@ namespace SmarterCombatAI.Control
                 fightGapMap = null;
                 threatMap = null;
                 activeThreatBySide.Clear();
+                activeThreatsPopulated.Clear();
+                lordSummaryById.Clear();
                 scan.Clear();
                 IReadOnlyList<Pawn> pawns = maps[m].mapPawns.AllPawnsSpawned;
                 for (int i = 0; i < pawns.Count; i++)
@@ -558,7 +570,16 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            if (!ControlTable.ForPawn(pawn).Controlled)
+            CompCanBeDormant dormant = pawn.TryGetComp<CompCanBeDormant>();
+            if (dormant != null && !dormant.Awake)
+            {
+                reason = "it is dormant";
+                state.CombatReason = CombatReason.None;
+                return false;
+            }
+
+            DutyControl control = ControlTable.ForPawn(pawn);
+            if (!control.Controlled)
             {
                 reason = "its Lord toil or duty stays with the game";
                 state.CombatReason = CombatReason.None;
@@ -579,7 +600,18 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            if (HasActiveThreatForSide(pawn.Map, pawn.Faction, tick, settings.EngagementMemoryTicks))
+            bool useLocalGate = control.EngagementMode != LocalEngagementMode.None
+                && DemoMatch.Active == null && !LiveCombatReplay.Enabled;
+            if (useLocalGate)
+            {
+                state.CombatReason = EvaluateLocalEngagement(pawn, control, tick, settings.EngagementMemoryTicks);
+                if (state.CombatReason == CombatReason.None)
+                {
+                    reason = "waiting for local engagement";
+                    return false;
+                }
+            }
+            else if (HasActiveThreatForSide(pawn.Map, pawn.Faction, tick, settings.EngagementMemoryTicks))
             {
                 state.CombatReason = CombatReason.ThreatOnMap;
             }
@@ -628,13 +660,7 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            if (threatMap != map || threatTick != tick)
-            {
-                threatMap = map;
-                threatTick = tick;
-                activeThreatBySide.Clear();
-            }
-
+            EnsureThreatCache(map, tick);
             if (activeThreatBySide.TryGetValue(faction, out bool cached))
             {
                 return cached;
@@ -643,6 +669,158 @@ namespace SmarterCombatAI.Control
             bool has = CombatSense.HasActiveThreat(map, faction, tick, engagementMemoryTicks);
             activeThreatBySide[faction] = has;
             return has;
+        }
+
+        private void EnsureThreatCache(Map map, int tick)
+        {
+            if (threatMap != map || threatTick != tick)
+            {
+                threatMap = map;
+                threatTick = tick;
+                activeThreatBySide.Clear();
+                activeThreatsPopulated.Clear();
+                lordSummaryById.Clear();
+            }
+        }
+
+        private List<Thing> GetActiveThreatsForSide(Map map, Faction faction, int tick, int engagementMemoryTicks)
+        {
+            EnsureThreatCache(map, tick);
+            if (!activeThreatsBySide.TryGetValue(faction, out List<Thing> threats))
+            {
+                threats = new List<Thing>(16);
+                activeThreatsBySide[faction] = threats;
+            }
+
+            if (activeThreatsPopulated.Add(faction))
+            {
+                CombatSense.CollectActiveThreats(map, faction, tick, engagementMemoryTicks, threats);
+                activeThreatBySide[faction] = threats.Count > 0;
+            }
+
+            return threats;
+        }
+
+        private LordEngagementSummary GetLordEngagementSummary(Lord lord, List<Thing> threats, int tick)
+        {
+            if (lord == null)
+            {
+                return new LordEngagementSummary
+                {
+                    MinTicksSinceHarmed = int.MaxValue,
+                    MinTicksSinceAttacked = int.MaxValue,
+                };
+            }
+
+            if (lordSummaryById.TryGetValue(lord.loadID, out LordEngagementSummary cached))
+            {
+                return cached;
+            }
+
+            var summary = new LordEngagementSummary
+            {
+                MinTicksSinceHarmed = int.MaxValue,
+                MinTicksSinceAttacked = int.MaxValue,
+            };
+
+            List<Pawn> owned = lord.ownedPawns;
+            for (int i = 0; i < owned.Count; i++)
+            {
+                Pawn member = owned[i];
+                if (member == null || !member.Spawned || member.Dead || member.mindState == null)
+                {
+                    continue;
+                }
+
+                int sinceHarmed = tick - member.mindState.lastHarmTick;
+                if (sinceHarmed >= 0 && sinceHarmed < summary.MinTicksSinceHarmed)
+                {
+                    summary.MinTicksSinceHarmed = sinceHarmed;
+                }
+
+                if (!CrewsOverheadMortar(member))
+                {
+                    int sinceAttacked = tick - member.mindState.lastAttackTargetTick;
+                    if (sinceAttacked >= 0 && sinceAttacked < summary.MinTicksSinceAttacked)
+                    {
+                        summary.MinTicksSinceAttacked = sinceAttacked;
+                    }
+                }
+            }
+
+            for (int i = 0; i < threats.Count; i++)
+            {
+                if (CombatSense.TargetsAnyInLord(threats[i], lord))
+                {
+                    summary.AnyTargeted = true;
+                    break;
+                }
+            }
+
+            lordSummaryById[lord.loadID] = summary;
+            return summary;
+        }
+
+        private static bool CrewsOverheadMortar(Pawn pawn)
+        {
+            Building_Turret turret = MountOrders.CrewedTurret(pawn);
+            return turret != null && (MountOrders.IsMortar(turret) || MountOrders.TurretProjectileOverhead(turret));
+        }
+
+        private CombatReason EvaluateLocalEngagement(Pawn pawn, DutyControl control, int tick, int engagementMemoryTicks)
+        {
+            Map map = pawn.Map;
+            Faction faction = pawn.Faction;
+            if (map == null || faction == null)
+            {
+                return CombatReason.None;
+            }
+
+            List<Thing> threats = GetActiveThreatsForSide(map, faction, tick, engagementMemoryTicks);
+            IntVec3 anchor = control.HasArea ? control.AreaCenter : pawn.Position;
+            IntVec3 pawnPos = pawn.Position;
+            float nearestAnchorSq = float.PositiveInfinity;
+            float nearestPawnSq = float.PositiveInfinity;
+            bool pawnTargeted = false;
+
+            for (int i = 0; i < threats.Count; i++)
+            {
+                Thing threat = threats[i];
+                float anchorSq = (threat.Position - anchor).LengthHorizontalSquared;
+                if (anchorSq < nearestAnchorSq)
+                {
+                    nearestAnchorSq = anchorSq;
+                }
+
+                float pawnSq = (threat.Position - pawnPos).LengthHorizontalSquared;
+                if (pawnSq < nearestPawnSq)
+                {
+                    nearestPawnSq = pawnSq;
+                }
+
+                if (!pawnTargeted && CombatSense.Targets(threat, pawn))
+                {
+                    pawnTargeted = true;
+                }
+            }
+
+            LordEngagementSummary summary = GetLordEngagementSummary(pawn.GetLord(), threats, tick);
+            var signals = new LocalEngagementSignals
+            {
+                Mode = control.EngagementMode,
+                NearestThreatToAnchor = float.IsPositiveInfinity(nearestAnchorSq) ? float.PositiveInfinity : Mathf.Sqrt(nearestAnchorSq),
+                NearestThreatToPawn = float.IsPositiveInfinity(nearestPawnSq) ? float.PositiveInfinity : Mathf.Sqrt(nearestPawnSq),
+                EngageRadius = control.LocalEngageRadius,
+                SquadTargeted = summary.AnyTargeted,
+                MinSquadTicksSinceHarmed = summary.MinTicksSinceHarmed,
+                MinSquadTicksSinceAttacked = summary.MinTicksSinceAttacked,
+                PawnTargeted = pawnTargeted,
+                PawnTicksSinceHarmed = pawn.mindState != null ? tick - pawn.mindState.lastHarmTick : int.MaxValue,
+                PawnTicksSinceAttacked = pawn.mindState != null && !CrewsOverheadMortar(pawn)
+                    ? tick - pawn.mindState.lastAttackTargetTick
+                    : int.MaxValue,
+            };
+            return RaidControlRules.Evaluate(signals, engagementMemoryTicks);
         }
 
         // The first uncovered pawn hostile to the pawn's side on its map, once per side and tick.

@@ -74,6 +74,7 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
+            DutyControl dutyControl = ControlTable.ForPawn(pawn);
             if (builder.SupportsManning)
             {
                 if (MountOrders.Ready(pawn, UsableKind.TargetTurret))
@@ -81,7 +82,10 @@ namespace SmarterCombatAI.Observation
                     usables.Add(BrainUsable.OfOrder(UsableKind.TargetTurret));
                 }
 
-                usables.Add(BrainUsable.OfOrder(UsableKind.ManTurret));
+                if (dutyControl.AllowManTurret)
+                {
+                    usables.Add(BrainUsable.OfOrder(UsableKind.ManTurret));
+                }
             }
 
             if (builder.SupportsGear && BrainControl.AutoEquipAllowed(pawn))
@@ -118,7 +122,6 @@ namespace SmarterCombatAI.Observation
 
             cells.Build(builder, needs);
             MapSlots(layout, pawn, frame);
-            DutyControl dutyControl = ControlTable.ForPawn(pawn);
             bool canUse = !ActionMasks.Stunned(pawn);
             legal.Clear();
             firstTargets.Clear();
@@ -298,7 +301,7 @@ namespace SmarterCombatAI.Observation
 
                 if (usable.Kind == UsableKind.ManTurret)
                 {
-                    Building_Turret turret = MountOrders.MannableAt(pawn, target.Cell);
+                    Building_Turret turret = dutyControl.AllowManTurret ? MountOrders.MannableAt(pawn, target.Cell) : null;
                     if (turret == null || !dutyControl.AreaContains(turret.InteractionCell))
                     {
                         continue;

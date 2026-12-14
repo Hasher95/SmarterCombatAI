@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RimWorld;
+using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Settings;
 using Verse;
 using Verse.AI;
@@ -25,6 +26,11 @@ namespace SmarterCombatAI.Control
         public bool HasArea;
         public IntVec3 AreaCenter;
         public float AreaRadius;
+        public LocalEngagementMode EngagementMode;
+        public float LocalEngageRadius;
+        public bool DisallowManTurret;
+
+        public bool AllowManTurret => !DisallowManTurret;
 
         public bool AreaContains(IntVec3 cell) => !HasArea || cell.InHorDistOf(AreaCenter, AreaRadius);
     }
@@ -35,15 +41,16 @@ namespace SmarterCombatAI.Control
     /// hold:
     ///   - its Lord's toil is not one the game keeps: fleeing (LordToil_PanicFlee), leaving (every
     ///     LordToil_ExitMap toil, LordToil_EnterShuttleOrLeave, LordToil_PrepareCaravan_Leave),
-    ///     kidnapping (LordToil_KidnapCover), stealing (LordToil_StealCover), staging
-    ///     (LordToil_Stage) and carrying off the wounded (LordToil_TakeWoundedGuest);
+    ///     kidnapping (LordToil_KidnapCover), stealing (LordToil_StealCover), and carrying off the
+    ///     wounded (LordToil_TakeWoundedGuest);
     ///   - its duty is one the simulator's control table drives (rwsim env/control_table.hpp):
-    ///     AssaultColony, HuntEnemiesIndividual and HuntDownColonists anywhere; Defend and
-    ///     DefendBase inside duty.radius of duty.focus; Escort inside duty.radius of the escortee.
-    /// A lordless pawn of the player's faction may be driven anywhere (the
-    /// simulator's leash radius 0); a lordless pawn of any other faction stays with the game. So the
-    /// brain drives a narrower set than it trained on, never a wider one: staging raiders and the
-    /// escorts of a leaving caravan (Escort under LordToil_ExitMapAndEscortCarriers) stay vanilla.
+    ///     AssaultColony, HuntEnemiesIndividual and HuntDownColonists anywhere; Defend, DefendBase,
+    ///     Escort and DefendInvoker inside duty.radius of duty.focus; and siege Build pawns only
+    ///     under close camp defense. Non-player camp and escort duties stay with RimWorld's AI until
+    ///     local engagement reaches their camp or squad so logistics (building, eating, sleeping,
+    ///     digging, breaching, staging, patrolling) run uninterrupted.
+    /// A lordless pawn of the player's faction may be driven anywhere (the simulator's leash radius 0);
+    /// a lordless pawn of any other faction stays with the game.
     /// </summary>
     public static class ControlTable
     {
@@ -60,17 +67,17 @@ namespace SmarterCombatAI.Control
             typeof(LordToil_PrepareCaravan_Leave),
             typeof(LordToil_KidnapCover),
             typeof(LordToil_StealCover),
-            typeof(LordToil_Stage),
             typeof(LordToil_TakeWoundedGuest),
         };
 
         private static readonly string[] DrivenAnywhereDuties = { "AssaultColony", "HuntEnemiesIndividual", "HuntDownColonists" };
-        private static readonly string[] DrivenInAreaDuties = { "Defend", "DefendBase", "Escort" };
+        private static readonly string[] DrivenInAreaDuties = { "Defend", "DefendBase", "Escort", "DefendInvoker" };
 
         private static readonly Dictionary<Type, bool> gameKeptToilCache = new Dictionary<Type, bool>();
         private static HashSet<DutyDef> drivenAnywhere;
         private static HashSet<DutyDef> drivenInArea;
         private static DutyDef manClosestTurret;
+        private static DutyDef buildDuty;
 
         /// <summary>The duties whose combat-drug step the insert keeps (the simulator's kControlledDuties).</summary>
         public static IEnumerable<DutyDef> DrivenDuties
@@ -139,10 +146,11 @@ namespace SmarterCombatAI.Control
         public static DutyControl ForPawn(Pawn pawn)
         {
             var control = new DutyControl();
+            bool isPlayer = pawn.Faction != null && pawn.Faction.IsPlayer;
             Lord lord = pawn.GetLord();
             if (lord == null)
             {
-                control.Controlled = pawn.Faction != null && pawn.Faction.IsPlayer;
+                control.Controlled = isPlayer;
                 return control;
             }
 
@@ -158,6 +166,9 @@ namespace SmarterCombatAI.Control
             }
 
             ResolveDuties();
+            bool isSiegeToil = lord.CurLordToil is LordToil_Siege;
+            control.DisallowManTurret = !RaidControlRules.AllowManTurretInToil(isSiegeToil);
+
             bool supportsManning = (ModelHost.Model?.Schema?.Version ?? 0) >= 10;
             if (drivenAnywhere.Contains(duty.def) || (supportsManning && manClosestTurret != null && duty.def == manClosestTurret))
             {
@@ -172,12 +183,31 @@ namespace SmarterCombatAI.Control
                     control.AreaCenter = duty.focus.Cell;
                     control.AreaRadius = duty.radius;
                 }
+
+                if (!isPlayer)
+                {
+                    control.EngagementMode = LocalEngagementMode.SquadLocal;
+                    control.LocalEngageRadius = RaidControlRules.SquadEngageRadius(control.HasArea ? control.AreaRadius : 0f);
+                }
+            }
+            else if (isSiegeToil && !isPlayer && buildDuty != null && duty.def == buildDuty)
+            {
+                control.Controlled = true;
+                if (duty.focus.IsValid && duty.radius >= 0f)
+                {
+                    control.HasArea = true;
+                    control.AreaCenter = duty.focus.Cell;
+                    control.AreaRadius = duty.radius;
+                }
+
+                control.EngagementMode = LocalEngagementMode.CloseDefenseOnly;
+                control.LocalEngageRadius = RaidControlRules.SiegeBuilderCloseRadiusCells;
             }
 
             return control;
         }
 
-        /// <summary>Whether the game keeps the toil (fleeing, leaving, kidnapping, stealing, staging, carrying off the wounded).</summary>
+        /// <summary>Whether the game keeps the toil (fleeing, leaving, kidnapping, stealing, carrying off the wounded).</summary>
         public static bool GameKeepsToil(LordToil toil)
         {
             if (toil == null)
@@ -214,6 +244,7 @@ namespace SmarterCombatAI.Control
             drivenAnywhere = Resolve(DrivenAnywhereDuties);
             drivenInArea = Resolve(DrivenInAreaDuties);
             manClosestTurret = DefDatabase<DutyDef>.GetNamedSilentFail("ManClosestTurret");
+            buildDuty = DefDatabase<DutyDef>.GetNamedSilentFail("Build");
         }
 
         private static HashSet<DutyDef> Resolve(string[] names)

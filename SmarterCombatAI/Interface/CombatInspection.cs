@@ -330,14 +330,31 @@ namespace SmarterCombatAI.Interface
             }
             else if (Control == TacticalControl.Idle)
             {
-                Standing = pawn.Faction?.IsPlayer == true ? "Waiting for hostiles."
-                    : "Ready. The brain takes over when this pawn fights under a combat duty.";
-                Tone = StandingTone.Good;
+                if (pawn.TryGetComp<CompCanBeDormant>()?.Awake == false)
+                {
+                    Standing = "Dormant. Stays with RimWorld's AI until awakened.";
+                }
+                else if (ControlTable.ForPawn(pawn).EngagementMode != LocalEngagementMode.None)
+                {
+                    Standing = "Waiting with RimWorld's AI until enemies engage its camp or squad.";
+                    Tone = StandingTone.Good;
+                }
+                else
+                {
+                    Standing = pawn.Faction?.IsPlayer == true ? "Waiting for hostiles."
+                        : "Ready. The brain takes over when this pawn fights under a combat duty.";
+                    Tone = StandingTone.Good;
+                }
             }
             else
             {
-                Standing = !ControlTable.ForPawn(pawn).Controlled ? "Its current duty stays with RimWorld's AI."
-                    : FightGap(pawn, now) ?? "Waiting for the brain to take this pawn.";
+                DutyControl dutyControl = ControlTable.ForPawn(pawn);
+                Standing = pawn.TryGetComp<CompCanBeDormant>()?.Awake == false ? "Dormant. Stays with RimWorld's AI until awakened."
+                    : !dutyControl.Controlled ? "Its current duty stays with RimWorld's AI."
+                    : FightGap(pawn, now)
+                      ?? (dutyControl.EngagementMode != LocalEngagementMode.None
+                          ? "Waiting with RimWorld's AI until enemies engage its camp or squad."
+                          : "Waiting for the brain to take this pawn.");
             }
         }
 

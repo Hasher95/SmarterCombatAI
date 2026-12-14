@@ -285,13 +285,19 @@ namespace SmarterCombatAI.Control
         private static string ManTurret(BrainPawnState state, LocalTargetInfo target)
         {
             Pawn pawn = state.Pawn;
+            DutyControl control = ControlTable.ForPawn(pawn);
+            if (!control.AllowManTurret)
+            {
+                return "this duty leaves emplacements to its crew";
+            }
+
             if (!MountOrders.ManTurretLegal(pawn, target))
             {
                 return "the emplacement cannot be manned now";
             }
 
             Building_Turret turret = MountOrders.MannableAt(pawn, target.Cell);
-            if (turret == null || !ControlTable.ForPawn(pawn).AreaContains(turret.InteractionCell))
+            if (turret == null || !control.AreaContains(turret.InteractionCell))
             {
                 return "the emplacement seat is outside the allowed area";
             }

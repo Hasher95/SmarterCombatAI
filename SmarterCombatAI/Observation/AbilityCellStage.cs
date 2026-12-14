@@ -630,6 +630,11 @@ namespace SmarterCombatAI.Observation
                 Add(AbilityCellGenerator.Mannable, own.Position);
             }
 
+            if (!dutyControl.AllowManTurret)
+            {
+                return;
+            }
+
             scored.Clear();
             List<Building_Turret> mannable = MapBuildingCache.MannableTurrets(map);
             for (int i = 0; i < mannable.Count; i++)

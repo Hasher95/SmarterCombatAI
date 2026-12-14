@@ -202,6 +202,19 @@ namespace SmarterCombatAI.Tests.Brain
             }
         }
 
+        [Fact]
+        public void MatchesExtraModelFromEnvironmentIfConfigured()
+        {
+            string extra = Environment.GetEnvironmentVariable("SCA_PARITY_EXTRA_MODEL");
+            if (string.IsNullOrEmpty(extra))
+            {
+                return;
+            }
+
+            MatchesTheTrainerOnEveryRecordedDecision(extra);
+            DecideForPlayMatchesFullDecideOnGreedyAndSampledActions(extra);
+        }
+
         private static bool IsLegal(ActionLayout layout, byte[] mask, PolicyAction action)
         {
             if (mask[ActionKinds.MaskIndex(layout, action.Kind)] == 0)

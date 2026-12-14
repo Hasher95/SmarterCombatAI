@@ -612,7 +612,8 @@ namespace SmarterCombatAI.Brain
                     }
                 }
 
-                encoder.CrossAttention(p.CandidateCross, candidates, candValid, candidate.Rows);
+                encoder.CrossAttention(p.CandidateCross, candidates, candValid, candidate.Rows,
+                    features, candidate, p.CandidateGeo1, p.CandidateGeo2);
                 encoder.SelfAttention(p.CandidateSelf, candidates, candValid, candidate.Rows);
             }
 
@@ -629,7 +630,8 @@ namespace SmarterCombatAI.Brain
             if (anyCellValid)
             {
                 encoder.EncodeRows(features, abilityCell, cellValid, p.EncAbilityCell, cells);
-                encoder.CrossAttention(p.AbilityCellCross, cells, cellValid, abilityCell.Rows);
+                encoder.CrossAttention(p.AbilityCellCross, cells, cellValid, abilityCell.Rows,
+                    features, abilityCell, p.AbilityCellGeo1, p.AbilityCellGeo2);
             }
 
             // Fused decision context: {h_ctx, h_cand_cur, h_cand_pool, h_ab_pool}.

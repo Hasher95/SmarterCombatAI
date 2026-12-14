@@ -180,9 +180,88 @@ namespace SmarterCombatAI.Tests.Brain
         [Fact]
         public void RefusesAnUnsupportedArchVersion()
         {
-            WriteFolder("schema_v4.json", new byte[0], manifest => manifest.Replace("\"d_model\": 96,", "\"arch_version\": 4, \"d_model\": 96,"));
+            WriteFolder("schema_v4.json", new byte[0], manifest => manifest.Replace("\"d_model\": 96,", "\"arch_version\": 5, \"d_model\": 96,"));
 
-            Assert.Equal(ManifestPath + ": $.network: unsupported arch_version 4 (expected 1, 2 or 3)", LoadError());
+            Assert.Equal(ManifestPath + ": $.network: unsupported arch_version 5 (expected 1, 2, 3 or 4)", LoadError());
+        }
+
+        [Fact]
+        public void LoadsAndRunsV6GeoActorWithSoftcapAndAbilityCellGeoBias()
+        {
+            var cfgV5 = new NetworkConfig(32, 4, 64, 1, 1e-5f, archVersion: 2);
+            var cfgV6 = new NetworkConfig(32, 4, 64, 1, 1e-5f, archVersion: 4);
+            ObservationSchema schema = TestData.Schema("schema_v4_power.json");
+
+            // Build deterministic non-zero weights shared by v5 and v6_geo, with zero-init geo2 layers on v6_geo.
+            var rng = new Random(1234);
+            var sharedValues = new Dictionary<string, float[]>();
+            var b5 = new WeightFileBuilder();
+            foreach (var tensor in ActorParameters.ExpectedTensors(cfgV5, schema))
+            {
+                int size = 1;
+                foreach (int dim in tensor.Value) size *= dim;
+                var vals = new float[size];
+                for (int i = 0; i < size; i++) vals[i] = (float)(rng.NextDouble() * 0.4 - 0.2);
+                sharedValues[tensor.Key] = vals;
+                b5.Add(tensor.Key, tensor.Value, vals);
+            }
+
+            var b6 = new WeightFileBuilder();
+            foreach (var tensor in ActorParameters.ExpectedTensors(cfgV6, schema))
+            {
+                int size = 1;
+                foreach (int dim in tensor.Value) size *= dim;
+                float[] vals;
+                if (sharedValues.TryGetValue(tensor.Key, out float[] existing))
+                {
+                    vals = existing;
+                }
+                else if (tensor.Key.EndsWith("geo2.w", StringComparison.Ordinal) || tensor.Key.EndsWith("geo2.b", StringComparison.Ordinal))
+                {
+                    vals = new float[size];
+                }
+                else
+                {
+                    vals = new float[size];
+                    for (int i = 0; i < size; i++) vals[i] = (float)(rng.NextDouble() * 0.4 - 0.2);
+                }
+
+                b6.Add(tensor.Key, tensor.Value, vals);
+            }
+
+            WriteFolder("schema_v4_power.json", b6.ToArray(), config: cfgV6);
+            ModelFolder folderV6 = ModelFolder.Load(folder);
+            Assert.Equal(4, folderV6.Manifest.Network.ArchVersion);
+            Assert.NotNull(folderV6.Actor.CandidateGeo1);
+            Assert.NotNull(folderV6.Actor.AbilityCellGeo1);
+
+            var actorV5 = ActorParameters.Bind(WeightFile.Read(b5.ToArray(), "v5"), cfgV5, schema);
+            var inf5 = new ActorInference(actorV5, schema);
+            var inf6 = new ActorInference(folderV6);
+
+            var features = new float[schema.FeatureSize];
+            var tokenMask = new byte[schema.TokenMaskSize];
+            var actionMask = new byte[schema.ActionMaskSize];
+            for (int i = 0; i < features.Length; i++) features[i] = (float)(rng.NextDouble() * 4.0 - 2.0);
+            for (int i = 0; i < tokenMask.Length; i++) tokenMask[i] = (byte)(i % 3 != 2 ? 1 : 0);
+            for (int i = 0; i < actionMask.Length; i++) actionMask[i] = 1;
+            tokenMask[schema.Family("enemy").MaskOffset] = 1;
+            tokenMask[schema.Family("candidate").MaskOffset] = 1;
+            tokenMask[schema.Family("ability_cell").MaskOffset] = 1;
+
+            // 1. On [-2, +2] features with zero-init geo2, v6_geo matches v5 bit-for-bit.
+            ActorOutput out5 = inf5.Decide(features, tokenMask, actionMask);
+            ActorOutput out6 = inf6.Decide(features, tokenMask, actionMask);
+            for (int i = 0; i < out5.KindLogits.Length; i++) Assert.InRange(MathF.Abs(out5.KindLogits[i] - out6.KindLogits[i]), 0f, 1e-5f);
+            for (int i = 0; i < out5.MoveLogits.Length; i++) Assert.InRange(MathF.Abs(out5.MoveLogits[i] - out6.MoveLogits[i]), 0f, 1e-5f);
+            for (int i = 0; i < out5.AttackLogits.Length; i++) Assert.InRange(MathF.Abs(out5.AttackLogits[i] - out6.AttackLogits[i]), 0f, 1e-5f);
+
+            // 2. DecideForPlay matches Decide on v6_geo even with 300 MPa CE outlier in enemy features.
+            int enemy0 = schema.Family("enemy").FeatureOffset;
+            features[enemy0 + 10] = 300f;
+            ActorOutput out6Ce = inf6.Decide(features, tokenMask, actionMask);
+            Assert.Equal(out6Ce.Action, inf6.DecideForPlay(features, tokenMask, actionMask));
+            for (int i = 0; i < out6Ce.AttackLogits.Length; i++) Assert.False(float.IsNaN(out6Ce.AttackLogits[i]) || float.IsInfinity(out6Ce.AttackLogits[i]));
         }
 
         [Fact]

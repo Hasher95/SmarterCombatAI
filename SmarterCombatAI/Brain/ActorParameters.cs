@@ -21,9 +21,9 @@ namespace SmarterCombatAI.Brain
                 throw new ArgumentException("d_model " + dModel + " is not divisible by " + heads + " heads");
             }
 
-            if (archVersion < 1 || archVersion > 3)
+            if (archVersion < 1 || archVersion > 4)
             {
-                throw new ArgumentException("unsupported arch_version " + archVersion + " (expected 1, 2 or 3)");
+                throw new ArgumentException("unsupported arch_version " + archVersion + " (expected 1, 2, 3 or 4)");
             }
 
             DModel = dModel;
@@ -45,12 +45,16 @@ namespace SmarterCombatAI.Brain
 
         public float LayerNormEps { get; }
 
-        /// <summary>Architecture version: 1 for v4, 2 for v5 (intent match embeddings, candidate self-attention and fused decision context), 3 for v5_geo (+ 2D pairwise geometric attention bias).</summary>
+        /// <summary>Architecture version: 1 for v4, 2 for v5, 3 for v5_geo (+ 2D pairwise geometric attention bias), 4 for v6_geo (+ C1 softcap_3 + ability-cell 2D geo bias).</summary>
         public int ArchVersion { get; }
 
         public bool IsV5 => ArchVersion >= 2;
 
         public bool HasGeoBias => ArchVersion >= 3;
+
+        public bool HasInputSoftcap => ArchVersion >= 4;
+
+        public bool HasAbilityCellGeoBias => ArchVersion >= 4;
 
         public int HeadDim => DModel / Heads;
     }
@@ -280,6 +284,14 @@ namespace SmarterCombatAI.Brain
 
         public LayerNormParams DecisionNorm { get; private set; }
 
+        public LinearParams CandidateGeo1 { get; private set; }
+
+        public LinearParams CandidateGeo2 { get; private set; }
+
+        public LinearParams AbilityCellGeo1 { get; private set; }
+
+        public LinearParams AbilityCellGeo2 { get; private set; }
+
         /// <summary>Scalars over every bound tensor (the trainer's actor_params).</summary>
         public long ParameterCount { get; private set; }
 
@@ -348,6 +360,18 @@ namespace SmarterCombatAI.Brain
 
                 p.DecisionProj = spec.Linear("actor.dec_proj", decInMult * d, d);
                 p.DecisionNorm = spec.Norm("actor.dec_ln");
+            }
+
+            if (config.HasGeoBias)
+            {
+                p.CandidateGeo1 = spec.Linear("actor.cand_geo1", 7, 16);
+                p.CandidateGeo2 = spec.Linear("actor.cand_geo2", 16, config.Heads);
+            }
+
+            if (config.HasAbilityCellGeoBias && p.HasAbilities)
+            {
+                p.AbilityCellGeo1 = spec.Linear("actor.ab_cell_geo1", 7, 16);
+                p.AbilityCellGeo2 = spec.Linear("actor.ab_cell_geo2", 16, config.Heads);
             }
 
             return p;

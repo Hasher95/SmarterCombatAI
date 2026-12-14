@@ -1202,7 +1202,7 @@ namespace SmarterCombatAI.Brain
             }
 
             int d = heads * headDim;
-            int headBiasStride = attnBias != null ? origTokenCount * origTokenCount : 0;
+            int headBiasStride = attnBias != null ? (origIdx != null ? origTokenCount * origTokenCount : mq * mk) : 0;
             int headBytes = headDim * sizeof(float);
             // Stack-pack contiguous per-head K and V so the inner QK/SV loops stay 100% in L1d cache.
             // Max mk <= 80, headDim <= 64 -> <= 20 KB per buffer on stack.
@@ -1257,12 +1257,20 @@ namespace SmarterCombatAI.Brain
                                 pscores[j] = DotHead(ps, kSrc + j * kStride, headDim);
                             }
                         }
-                        else
+                        else if (pidx != null)
                         {
                             float* rowBias = hBias + pidx[i] * origTokenCount;
                             for (int j = 0; j < mk; j++)
                             {
                                 pscores[j] = DotHead(ps, kSrc + j * kStride, headDim) + rowBias[pidx[j]];
+                            }
+                        }
+                        else
+                        {
+                            float* rowBias = hBias + i * mk;
+                            for (int j = 0; j < mk; j++)
+                            {
+                                pscores[j] = DotHead(ps, kSrc + j * kStride, headDim) + rowBias[j];
                             }
                         }
 

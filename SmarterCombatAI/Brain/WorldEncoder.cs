@@ -19,6 +19,7 @@ namespace SmarterCombatAI.Brain
         private readonly WorldEncoderParameters p;
         private readonly bool isV5;
         private readonly bool hasGeoBias;
+        private readonly bool hasInputSoftcap;
         private readonly int d;
         private readonly int heads;
         private readonly int headDim;
@@ -60,6 +61,7 @@ namespace SmarterCombatAI.Brain
         private readonly bool[] tokenIsEnemy;
         private readonly bool[] tokenIsEnv;
         private readonly float[] worldGeoBias;
+        private readonly float[] crossGeoBias;
         private readonly float[] geoIn;
         private readonly float[] geoHidden;
         private readonly float[] geoOut;
@@ -69,6 +71,7 @@ namespace SmarterCombatAI.Brain
             p = parameters;
             isV5 = config.IsV5;
             hasGeoBias = config.HasGeoBias;
+            hasInputSoftcap = config.HasInputSoftcap;
             d = config.DModel;
             heads = config.Heads;
             headDim = config.HeadDim;
@@ -149,6 +152,7 @@ namespace SmarterCombatAI.Brain
                 tokenIsEnemy = new bool[worldTokens];
                 tokenIsEnv = new bool[worldTokens];
                 worldGeoBias = new float[heads * worldTokens * worldTokens];
+                crossGeoBias = crossAttentionRows > 0 ? new float[heads * crossAttentionRows * worldTokens] : Array.Empty<float>();
                 geoIn = new float[7];
                 geoHidden = new float[16];
                 geoOut = new float[heads];
@@ -188,8 +192,21 @@ namespace SmarterCombatAI.Brain
             Array.Clear(world, 0, world.Length);
             Array.Clear(worldValid, 0, worldValid.Length);
 
-            Encode(features, self.FeatureOffset, p.EncSelf, packedWorld, 0);
-            Encode(features, context.FeatureOffset, p.EncContext, row, 0);
+            if (hasInputSoftcap)
+            {
+                Array.Copy(features, self.FeatureOffset, rawBatch, 0, self.Width);
+                SoftCap3InPlace(rawBatch, 0, self.Width);
+                Encode(rawBatch, 0, p.EncSelf, packedWorld, 0);
+
+                Array.Copy(features, context.FeatureOffset, rawBatch, 0, context.Width);
+                SoftCap3InPlace(rawBatch, 0, context.Width);
+                Encode(rawBatch, 0, p.EncContext, row, 0);
+            }
+            else
+            {
+                Encode(features, self.FeatureOffset, p.EncSelf, packedWorld, 0);
+                Encode(features, context.FeatureOffset, p.EncContext, row, 0);
+            }
             NetworkMath.AddInPlace(packedWorld, 0, row, 0, d);
             worldValid[0] = true;
             worldValidIdx[0] = 0;
@@ -249,9 +266,10 @@ namespace SmarterCombatAI.Brain
                     float[] warmupEmb = p.CurrentTargetWarmupEmbedding;
                     for (int k = 0; k < count; k++)
                     {
-                        int rawOff = k * width;
-                        if (MathF.Abs(rawBatch[rawOff] - intentDx) < IntentPosTolerance
-                            && MathF.Abs(rawBatch[rawOff + 1] - intentDz) < IntentPosTolerance)
+                        int origRow = worldValidIdx[startSlot + k] - firstToken;
+                        int featOff = sf.RowFeatureOffset(origRow);
+                        if (MathF.Abs(features[featOff] - intentDx) < IntentPosTolerance
+                            && MathF.Abs(features[featOff + 1] - intentDz) < IntentPosTolerance)
                         {
                             int dstOff = (startSlot + k) * d;
                             NetworkMath.AddInPlace(packedWorld, dstOff, targetEmb, 0, d);
@@ -322,9 +340,30 @@ namespace SmarterCombatAI.Brain
             }
         }
 
+        /// <summary>C1-smooth softcap_3 matching RimWorldActor arch_version &gt;= 4 (identity on [-3, +3]).</summary>
+        private static void SoftCap3InPlace(float[] data, int offset, int count)
+        {
+            int end = offset + count;
+            for (int i = offset; i < end; i++)
+            {
+                float x = data[i];
+                float ax = MathF.Abs(x);
+                if (ax > 3f)
+                {
+                    float mag = 3f + MathF.Log(1f + (ax - 3f));
+                    data[i] = x < 0f ? -mag : mag;
+                }
+            }
+        }
+
         /// <summary>Encodes count contiguous raw rows of width into dest[destOffset .. destOffset + count * d).</summary>
         private void EncodeBatch(float[] raw, int width, int count, TokenEncoderParams encoder, float[] dest, int destOffset)
         {
+            if (hasInputSoftcap)
+            {
+                SoftCap3InPlace(raw, 0, count * width);
+            }
+
             if (count == 1)
             {
                 Encode(raw, 0, encoder, dest, destOffset);
@@ -527,7 +566,48 @@ namespace SmarterCombatAI.Brain
             ResidualBatch(x, attention, count, block.OutProj, block.Ln2, block.Ffn1, block.Ffn2);
         }
 
-        public void CrossAttention(CrossAttentionParams block, float[] rows, bool[] rowValid, int rowCount)
+        private void ComputeCrossGeoBias(float[] features, SchemaFamily family, int mq, int mw, LinearParams geo1, LinearParams geo2)
+        {
+            int headStride = mq * mw;
+            Array.Clear(crossGeoBias, 0, heads * headStride);
+            for (int i = 0; i < mq; i++)
+            {
+                int qOff = family.RowFeatureOffset(packedIdx[i]);
+                float qx = features[qOff];
+                float qz = features[qOff + 1];
+                int rowBase = i * mw;
+                for (int j = 0; j < mw; j++)
+                {
+                    int wt = worldValidIdx[j];
+                    if (!tokenHasPos[wt])
+                    {
+                        continue;
+                    }
+
+                    float dx = qx - tokenPosX[wt];
+                    float dz = qz - tokenPosZ[wt];
+                    float dist = MathF.Sqrt(dx * dx + dz * dz + 1e-4f);
+                    geoIn[0] = dx;
+                    geoIn[1] = dz;
+                    geoIn[2] = dist;
+                    geoIn[3] = NetworkMath.Exp(-8.0f * dist);
+                    geoIn[4] = tokenIsAlly[wt] ? 1f : 0f;
+                    geoIn[5] = tokenIsEnemy[wt] ? 1f : 0f;
+                    geoIn[6] = tokenIsEnv[wt] ? 1f : 0f;
+
+                    NetworkMath.Linear(geoIn, 0, 0, geo1, geoHidden, 0, 0, 1);
+                    NetworkMath.SiluInPlace(geoHidden, 0, 16);
+                    NetworkMath.Linear(geoHidden, 0, 0, geo2, geoOut, 0, 0, 1);
+                    for (int h = 0; h < heads; h++)
+                    {
+                        crossGeoBias[h * headStride + rowBase + j] = geoOut[h];
+                    }
+                }
+            }
+        }
+
+        public void CrossAttention(CrossAttentionParams block, float[] rows, bool[] rowValid, int rowCount,
+            float[] features = null, SchemaFamily family = null, LinearParams geo1 = null, LinearParams geo2 = null)
         {
             int mq = 0;
             for (int r = 0; r < rowCount; r++)
@@ -546,6 +626,13 @@ namespace SmarterCombatAI.Brain
                 return;
             }
 
+            float[] bias = null;
+            if (hasGeoBias && geo1 != null && geo2 != null && features != null && family != null)
+            {
+                ComputeCrossGeoBias(features, family, mq, mw, geo1, geo2);
+                bias = crossGeoBias;
+            }
+
             NetworkMath.LayerNormBatch(packedWorld, 0, d, block.LnKv, eps, norm, 0, d, mw, d);
             NetworkMath.Linear(norm, 0, d, block.Kv, keyValue, 0, 2 * d, mw);
 
@@ -553,7 +640,7 @@ namespace SmarterCombatAI.Brain
             NetworkMath.Linear(norm, 0, d, block.Q, query, 0, d, mq);
 
             NetworkMath.AttendPacked(query, d, keyValue, 2 * d, 0, d, mq, mw, heads, headDim,
-                attentionScale, row, scores, attention);
+                attentionScale, row, scores, attention, bias);
 
             ResidualBatch(packedRows, attention, mq, block.OutProj, block.LnFfn, block.Ffn1, block.Ffn2);
 

@@ -15,7 +15,9 @@ RimWorld assigns the raid’s goal. Smarter Combat AI chooses what each eligible
 
 [BrainDirector](../SmarterCombatAI/Control/BrainDirector.cs) checks the pawn’s settings, [duty](../SmarterCombatAI/Control/ControlTable.cs), combat state and [coverage](../SmarterCombatAI/Control/Coverage.cs). A pawn can enter combat because of a threat on the map, direct targeting or a recent exchange of attacks. The default memory for recent attacks and harm is 600 ticks.
 
-**Combat brain** and **Mechs** enable automatic control of supported combat mechs across factions. **Colonists** applies only to colonists you select in Tactics. They can leave work or wake up when a threat appears. **Colonist auto equip** controls whether brain-driven colonists may swap weapons, armor, or outfit stands during combat (on by default). Draft a colony mech or colonist to take over.
+**Combat brain** and **Mechs** enable automatic control of supported combat mechs across factions. Draft a colony mech or colonist to take over.
+
+**Colonists** and **Colonist auto equip** are both off by default. Enabling **Colonists** lets colonists selected in Tactics leave work or wake up when a threat appears. Enable **Colonist auto equip** separately to let them swap weapons, apparel or outfit stands during combat.
 
 ### Modded equipment
 

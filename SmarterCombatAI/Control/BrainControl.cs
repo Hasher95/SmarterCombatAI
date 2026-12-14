@@ -45,7 +45,7 @@ namespace SmarterCombatAI.Control
                 return true;
             }
 
-            return Settings?.ColonistsAutoEquip ?? true;
+            return Settings?.ColonistsAutoEquip == true;
         }
 
         /// <summary>

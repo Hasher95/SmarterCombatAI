@@ -304,7 +304,8 @@ namespace SmarterCombatAI.Control
                 return;
             }
 
-            IDecisionSource next = instance.ResolveSource(BrainControl.Settings, out instance.sourceStatus);
+            BrainSettings settings = BrainControl.Settings;
+            IDecisionSource next = instance.ResolveSource(settings, out instance.sourceStatus);
             if (next == null || next != instance.source)
             {
                 instance.ReleaseAll(next == null ? "the brain stopped: " + instance.sourceStatus : "the decision source changed");
@@ -312,24 +313,42 @@ namespace SmarterCombatAI.Control
 
             instance.source = next;
             tierVersion++;
-            if (next != null && !BrainControl.Settings.ColonistsAutoEquip)
+            if (next != null)
             {
-                instance.CancelColonistGearJobs();
+                instance.ApplyColonistSettings(settings);
             }
         }
 
-        private void CancelColonistGearJobs()
+        private void ApplyColonistSettings(BrainSettings settings)
         {
-            int tick = Find.TickManager.TicksGame;
-            for (int i = 0; i < controlled.Count; i++)
+            for (int i = controlled.Count - 1; i >= 0; i--)
             {
                 BrainPawnState state = controlled[i];
-                if (state.GearJobId >= 0 && ControlTable.SeatOf(state.Pawn) == Seat.Colonist)
+                if (ControlTable.SeatOf(state.Pawn) != Seat.Colonist)
+                {
+                    continue;
+                }
+
+                if (!settings.SeatColonists && DemoMatch.Active == null)
+                {
+                    Release(state, "colonist control disabled");
+                }
+                else if (!settings.ColonistsAutoEquip && state.GearJobId >= 0)
                 {
                     EndGearOrder(state);
                     state.GearJobId = -1;
-                    Notify(state, DecisionEvent.GearDone, tick);
+                    Notify(state, DecisionEvent.GearDone, Find.TickManager.TicksGame);
                 }
+            }
+        }
+
+        // Player controls can change while paused, before the next control refresh.
+        internal void ReleaseColonist(Pawn pawn, string reason)
+        {
+            BrainPawnState state = BrainControl.StateOf(pawn);
+            if (state?.Controlled == true && ControlTable.SeatOf(pawn) == Seat.Colonist)
+            {
+                Release(state, reason);
             }
         }
 

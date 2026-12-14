@@ -19,6 +19,8 @@ RimWorld assigns the raid’s goal. Smarter Combat AI chooses what each eligible
 
 **Colonists** and **Colonist auto equip** are both off by default. Enabling **Colonists** lets colonists selected in Tactics leave work or wake up when a threat appears. Enable **Colonist auto equip** separately to let them swap weapons, apparel or outfit stands during combat.
 
+[Sheltered work](../SmarterCombatAI/Control/ShelteredWork.cs) only applies while the Combat brain controls an undrafted colonist. When the brain holds position inside a sealed shelter, RimWorld can assign everyday jobs. The colonist can use interior doors but avoids closed doors leading to hostile areas. Manual orders take priority. Drafting the colonist or turning off their Combat brain removes the door restrictions.
+
 ### Modded equipment
 
 [PawnReader](../SmarterCombatAI/Observation/PawnReader.cs) reads armor from each worn item and weights it by the body parts it covers. [WeaponDescriptions](../SmarterCombatAI/Observation/WeaponDescriptions.cs) evaluates weapons the pawn can switch to or pick up. Both use the actual item, so material, quality and other modifiers count when they change a stat. The model receives the resulting numbers.

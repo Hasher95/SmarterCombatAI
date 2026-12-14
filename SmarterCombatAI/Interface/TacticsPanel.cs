@@ -220,7 +220,12 @@ namespace SmarterCombatAI.Interface
                 var optIn = new Rect(0f, top, width - buttonWidth - 12f, 30f);
                 string blocker = CompBrainPawn.OptInBlocker(displayed, SmarterCombatAIMod.Settings);
                 Widgets.DrawHighlightIfMouseover(optIn);
-                Widgets.CheckboxLabeled(optIn, "Combat brain for this pawn", ref comp.OptIn, disabled: blocker != null);
+                bool enabled = comp.OptIn;
+                Widgets.CheckboxLabeled(optIn, "Combat brain for this pawn", ref enabled, disabled: blocker != null);
+                if (enabled != comp.OptIn)
+                {
+                    comp.ToggleOptIn();
+                }
                 TooltipHandler.TipRegion(optIn, blocker ?? CompBrainPawn.OptInDescription);
             }
 

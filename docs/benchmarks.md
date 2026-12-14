@@ -18,9 +18,9 @@ Every bundled release is certified in the standalone [RimWorld Combat Simulator]
 | Win predictor holdout accuracy | **76.9%** (Brier skill +36.0%) | **75.0%** (Brier skill +31.8%) |
 | C# actor parity (greedy match) | **320 / 320** (8 scenarios) | **280 / 280** (7 scenarios) |
 
-## Head-to-head against the previous Workshop release
+## Head-to-head against Workshop v6.2
 
-Each new model faced its [v6.2 counterpart](https://github.com/Pernasua/SmarterCombatAI/tree/6b7d75adab1ae436801c16e95042b0abe1c70bbe/Models) on Unshackled. Each scenario used 20 seeds, with both models playing each side. Win rates include all fights, including those that reached the time limit.
+Each bundled champion faced its [v6.2 counterpart](https://github.com/Pernasua/SmarterCombatAI/tree/6b7d75adab1ae436801c16e95042b0abe1c70bbe/Models) on Unshackled. Each scenario used 20 seeds, with both models playing each side. Win rates include all fights, including those that reached the time limit.
 
 - **Vanilla Gear v6.6** won **334 of 560** fights (59.6%). It won more than half in 13 of 14 scenarios and split the remaining scenario evenly.
 - **CE Gear v6.5** won **196 of 400** fights (49.0%) across 10 scenarios under Combat Extended rules. Four fights reached the time limit.
@@ -146,12 +146,23 @@ Average, median and 95th percentile times cover the whole simulation tick. Lower
 
 | Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Small, 600 points | Off | 7 | 0.57 ms | 0.25 ms | 0.73 ms |
-| Small, 600 points | On | 7 | 0.81 ms | 0.37 ms | 1.81 ms |
-| Large, 2 × 9,000 points | Off | 214 | 3.99 ms | 3.21 ms | 7.30 ms |
-| Large, 2 × 9,000 points | On | 215 | 7.09 ms | 6.47 ms | 11.16 ms |
+| Small, 600 points | Off | 7 | 0.44 ms | 0.20 ms | 0.56 ms |
+| Small, 600 points | On | 7 | 0.59 ms | 0.24 ms | 1.36 ms |
+| Large, 2 × 9,000 points | Off | 215 | 3.36 ms | 2.39 ms | 7.00 ms |
+| Large, 2 × 9,000 points | On | 210 | 6.06 ms | 5.25 ms | 10.35 ms |
 
-Each row is one run in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. Both large runs used the same raid points and spawned slightly different groups.
+Each row shows one run of the release build in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. The same raid points can produce different groups.
+
+### How much did the timings vary?
+
+The first pass below ran before the fix for turning off colonist control while paused. Colonist control was off in both passes. The release run above repeated the four cases in reverse order. Background activity and raid composition can vary, so these runs do not isolate the effect of a code change.
+
+| Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Small, 600 points | Off | 7 | 0.36 ms | 0.17 ms | 0.51 ms |
+| Small, 600 points | On | 7 | 0.97 ms | 0.44 ms | 2.09 ms |
+| Large, 2 × 9,000 points | Off | 217 | 3.45 ms | 2.66 ms | 7.52 ms |
+| Large, 2 × 9,000 points | On | 211 | 11.86 ms | 10.93 ms | 19.04 ms |
 
 ## Live RimWorld 1.7 large-raid performance
 

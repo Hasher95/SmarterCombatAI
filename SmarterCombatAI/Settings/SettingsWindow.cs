@@ -88,10 +88,11 @@ namespace SmarterCombatAI.Settings
             float y = SeatRow(39f, width, "Raiders", "Hostile factions", ref s.SeatRaiders, true);
             y = SeatRow(y, width, "Allies", "Visitors, escorts and allied reinforcements", ref s.SeatAllies, false);
             y = SeatRow(y, width, "Mechs", "All combat mechs use Unshackled. Draft yours to take control.", ref s.SeatMechanoids, true);
+            bool colonistsWereEnabled = s.SeatColonists;
             y = SeatRow(y, width, "Colonists", "Choose each colonist on their Tactics tab. Draft to take control.", ref s.SeatColonists, false);
             bool wasAutoEquip = s.ColonistsAutoEquip;
             y = SeatRow(y, width, "Colonist auto equip", "Let controlled colonists swap weapons, armor and outfit stands in combat.", ref s.ColonistsAutoEquip, true);
-            if (wasAutoEquip && !s.ColonistsAutoEquip)
+            if ((colonistsWereEnabled && !s.SeatColonists) || (wasAutoEquip && !s.ColonistsAutoEquip))
                 BrainDirector.ApplySettingsNow();
             y += Gap;
             Widgets.DrawBoxSolid(new Rect(0f, y, width, 1f), Skin.Track);

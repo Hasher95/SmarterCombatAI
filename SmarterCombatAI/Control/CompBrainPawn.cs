@@ -212,7 +212,7 @@ namespace SmarterCombatAI.Control
                 defaultDesc = OptInDescription,
                 icon = TexCommand.SquadAttack,
                 isActive = () => OptIn,
-                toggleAction = () => OptIn = !OptIn,
+                toggleAction = ToggleOptIn,
             };
             string blocker = OptInBlocker(pawn, SmarterCombatAIMod.Settings);
             if (blocker != null)
@@ -221,6 +221,15 @@ namespace SmarterCombatAI.Control
             }
 
             yield return toggle;
+        }
+
+        internal void ToggleOptIn()
+        {
+            OptIn = !OptIn;
+            if (!OptIn)
+            {
+                BrainDirector.Instance?.ReleaseColonist((Pawn)parent, "colonist opted out");
+            }
         }
 
         /// <summary>What the opt-in does, as its gizmo and the Tactics tab's checkbox tell it.</summary>

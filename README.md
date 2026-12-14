@@ -18,6 +18,8 @@ Select a pawn and open **Tactics** to see its current order, other choices and i
 - **Colonists** is off by default. Turn it on, then enable **Combat brain for this pawn** in each colonist’s Tactics tab.
 - **Colonist auto equip** is also off by default. Turn it on to let controlled colonists swap gear during combat.
 
+**Sheltered work** only applies while the Combat brain controls an undrafted colonist. During a raid, they can keep crafting, hauling, eating or sleeping behind closed doors. They avoid doors leading to hostile areas and resume combat when needed.
+
 Draft a colonist or mech to take over. Undraft to resume automatic control.
 
 ### Explore the maps
@@ -140,14 +142,14 @@ The AI runs on the **CPU**. Background workers help evaluate movement options du
 
 | Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Small, 600 points | Off | 7 | 0.57 ms | 0.25 ms | 0.73 ms |
-| Small, 600 points | On | 7 | 0.81 ms | 0.37 ms | 1.81 ms |
-| Large, 2 × 9,000 points | Off | 214 | 3.99 ms | 3.21 ms | 7.30 ms |
-| Large, 2 × 9,000 points | On | 215 | 7.09 ms | 6.47 ms | 11.16 ms |
+| Small, 600 points | Off | 7 | 0.44 ms | 0.20 ms | 0.56 ms |
+| Small, 600 points | On | 7 | 0.59 ms | 0.24 ms | 1.36 ms |
+| Large, 2 × 9,000 points | Off | 215 | 3.36 ms | 2.39 ms | 7.00 ms |
+| Large, 2 × 9,000 points | On | 210 | 6.06 ms | 5.25 ms | 10.35 ms |
 
-Each row is one run in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. Both large runs used the same raid points and spawned slightly different groups.
+Each row shows one run of the release build in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. The same raid points can produce different groups.
 
-With 215 raiders, 95% of ticks took 11.16 ms or less. Individual ticks can take longer. See the [full benchmarks](docs/benchmarks.md) for model comparisons and additional Vanilla and Combat Extended tests.
+With 210 raiders and the brain on, 95% of ticks took 10.35 ms or less. Average tick times in [two large-raid runs](docs/benchmarks.md#live-raid-tests-with-vanilla-gear-v66) ranged from 6.06 to 11.86 ms per tick.
 
 ### Combat Extended
 

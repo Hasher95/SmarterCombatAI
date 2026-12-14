@@ -69,10 +69,19 @@ namespace SmarterCombatAI.Control
         }
     }
 
-    /// <summary>
-    /// Keeps exterior boundary doors facing hostiles forbidden to pass while an undrafted colonist
-    /// is emergently yielding to sheltered peacetime work inside a sealed base.
-    /// </summary>
+    [HarmonyPatch(typeof(Pawn_DraftController), nameof(Pawn_DraftController.Drafted), MethodType.Setter)]
+    internal static class Patch_DraftController_Drafted
+    {
+        private static void Postfix(Pawn_DraftController __instance)
+        {
+            if (__instance.Drafted)
+            {
+                BrainDirector.Instance?.ReleaseColonist(__instance.pawn, "paused while drafted");
+            }
+        }
+    }
+
+    /// <summary>Block unsafe exits only for colonists doing sheltered work.</summary>
     [HarmonyPatch(typeof(ForbidUtility), nameof(ForbidUtility.IsForbiddenToPass))]
     internal static class Patch_ForbidUtility_IsForbiddenToPass
     {

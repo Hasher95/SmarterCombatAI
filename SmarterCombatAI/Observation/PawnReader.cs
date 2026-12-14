@@ -1,6 +1,7 @@
 using System.Linq;
 using SmarterCombatAI.Control;
 using SmarterCombatAI.Brain.Observation;
+using SmarterCombatAI.Replay;
 using System.Collections.Generic;
 using HarmonyLib;
 using RimWorld;
@@ -129,8 +130,29 @@ namespace SmarterCombatAI.Observation
         private static readonly Dictionary<ApparelCoverageKey, int[]> ApparelCoverageCache = new Dictionary<ApparelCoverageKey, int[]>();
         private static readonly Dictionary<ThingDef, bool> CombatDrugDefCache = new Dictionary<ThingDef, bool>();
         private static readonly Dictionary<HediffDef, bool> HediffDisappearsDefCache = new Dictionary<HediffDef, bool>();
+        private static readonly Dictionary<int, CachedApparelArmor> ApparelArmorCache = new Dictionary<int, CachedApparelArmor>(256);
+        private const int ApparelArmorCacheTtlTicks = 120;
+        private const int ApparelArmorCacheMaxEntries = 2048;
         private static ThingDef ceBlackSmokeDef;
         private static bool ceBlackSmokeDefResolved;
+
+        internal struct PawnNaturalArmor
+        {
+            public float OneMinusSharp;
+            public float OneMinusBlunt;
+            public float OneMinusHeat;
+        }
+
+        private struct CachedApparelArmor
+        {
+            public int Tick;
+            public int HitPoints;
+            public float OneMinusSharp;
+            public float OneMinusBlunt;
+            public float OneMinusHeat;
+        }
+
+        internal static void ClearApparelStatCache() => ApparelArmorCache.Clear();
 
         private static readonly AccessTools.FieldRef<Verb, int> BurstShotsLeftRef = AccessTools.FieldRefAccess<Verb, int>("burstShotsLeft");
         private static readonly AccessTools.FieldRef<CompShield, int> TicksToResetRef = AccessTools.FieldRefAccess<CompShield, int>("ticksToReset");
@@ -332,19 +354,31 @@ namespace SmarterCombatAI.Observation
         /// <summary>The ticks the shield belt takes to come back after breaking, 0 when it stands.</summary>
         public static int ShieldResetTicks(CompShield shield) => shield == null ? 0 : Mathf.Max(TicksToResetRef(shield), 0);
 
+        /// <summary>Reads a pawn's natural (unarmored) armor factors once for repeated gear evaluations.</summary>
+        internal static PawnNaturalArmor ReadNaturalArmor(Pawn pawn) => new PawnNaturalArmor
+        {
+            OneMinusSharp = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f),
+            OneMinusBlunt = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f),
+            OneMinusHeat = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f),
+        };
+
         /// <summary>The overall armor of ITab_Pawn_Gear.TryDrawOverallArmor for the three armor stats.</summary>
         public static ArmorRatings Armor(Pawn pawn) => Armor(pawn, pawn.apparel?.WornApparel);
 
         /// <summary>The overall armor for all three stats in a single pass over <paramref name="worn"/>.</summary>
-        public static ArmorRatings Armor(Pawn pawn, IReadOnlyList<Apparel> worn)
+        public static ArmorRatings Armor(Pawn pawn, IReadOnlyList<Apparel> worn) =>
+            Armor(pawn, worn, ReadNaturalArmor(pawn));
+
+        /// <summary>The overall armor using pre-read natural pawn armor and cached per-apparel armor ratings.</summary>
+        internal static ArmorRatings Armor(Pawn pawn, IReadOnlyList<Apparel> worn, in PawnNaturalArmor natural)
         {
             BodyDef body = pawn.RaceProps.body;
             List<BodyPartRecord> parts = body.AllParts;
             int partCount = parts.Count;
 
-            float oneMinusNatSharp = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f);
-            float oneMinusNatBlunt = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f);
-            float oneMinusNatHeat = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f);
+            float oneMinusNatSharp = natural.OneMinusSharp;
+            float oneMinusNatBlunt = natural.OneMinusBlunt;
+            float oneMinusNatHeat = natural.OneMinusHeat;
 
             if (worn == null || worn.Count == 0)
             {
@@ -378,6 +412,13 @@ namespace SmarterCombatAI.Observation
                 unbHeat[i] = oneMinusNatHeat;
             }
 
+            bool useCache = !LiveCombatReplay.Enabled;
+            int tick = useCache ? (Find.TickManager?.TicksGame ?? 0) : 0;
+            if (useCache && ApparelArmorCache.Count > ApparelArmorCacheMaxEntries)
+            {
+                ApparelArmorCache.Clear();
+            }
+
             for (int j = 0; j < worn.Count; j++)
             {
                 Apparel item = worn[j];
@@ -387,9 +428,35 @@ namespace SmarterCombatAI.Observation
                     continue;
                 }
 
-                float fSharp = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f);
-                float fBlunt = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f);
-                float fHeat = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f);
+                float fSharp, fBlunt, fHeat;
+                int id = item.thingIDNumber;
+                int hp = item.HitPoints;
+                if (useCache && ApparelArmorCache.TryGetValue(id, out CachedApparelArmor cached)
+                    && cached.HitPoints == hp
+                    && tick >= cached.Tick && tick - cached.Tick < ApparelArmorCacheTtlTicks)
+                {
+                    fSharp = cached.OneMinusSharp;
+                    fBlunt = cached.OneMinusBlunt;
+                    fHeat = cached.OneMinusHeat;
+                }
+                else
+                {
+                    fSharp = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f);
+                    fBlunt = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f);
+                    fHeat = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f);
+                    if (useCache)
+                    {
+                        ApparelArmorCache[id] = new CachedApparelArmor
+                        {
+                            Tick = tick,
+                            HitPoints = hp,
+                            OneMinusSharp = fSharp,
+                            OneMinusBlunt = fBlunt,
+                            OneMinusHeat = fHeat,
+                        };
+                    }
+                }
+
                 for (int k = 0; k < covered.Length; k++)
                 {
                     int idx = covered[k];

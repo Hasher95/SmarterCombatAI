@@ -60,7 +60,9 @@ namespace SmarterCombatAI.Observation
                 {
                     if (p.IsPawn)
                     {
-                        p.ShooterAcc = caster.GetStatValue(StatDefOf.ShootingAccuracyPawn);
+                        p.ShooterAcc = StatDefOf.ShootingAccuracyPawn.Worker.IsDisabledFor(caster)
+                            ? StatDefOf.ShootingAccuracyPawn.valueIfMissing
+                            : caster.GetStatValue(StatDefOf.ShootingAccuracyPawn);
                         p.AccFactorTouch = caster.GetStatValue(StatDefOf.ShootingAccuracyFactor_Touch);
                         p.AccFactorShort = caster.GetStatValue(StatDefOf.ShootingAccuracyFactor_Short);
                         p.AccFactorMedium = caster.GetStatValue(StatDefOf.ShootingAccuracyFactor_Medium);

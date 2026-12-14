@@ -284,6 +284,7 @@ namespace SmarterCombatAI.Control
             {
                 long start = BudgetMeter.Now();
                 MapTickSnapshot snap = snapshotPool.GetOrCapture(map, context.Tick);
+                prep.RequeueCount = 0;
                 prep.PackOnMainThread(state, context.Tier, context.Tick, generation, snap, prepScratchContext, observations);
                 state.InFlight = true;
                 state.Clock.Decided(context.Tick);
@@ -333,6 +334,7 @@ namespace SmarterCombatAI.Control
                     prep.Map = null;
                     prep.Snapshot = null;
                     prep.Error = null;
+                    prep.RequeueCount = 0;
                     Volatile.Write(ref prep.Status, 0);
                     continue;
                 }
@@ -349,8 +351,45 @@ namespace SmarterCombatAI.Control
                     prep.Map = null;
                     prep.Snapshot = null;
                     prep.Error = null;
+                    prep.RequeueCount = 0;
                     Volatile.Write(ref prep.Status, 0);
                     continue;
+                }
+
+                // If a moving pawn stepped onto an adjacent cell during the 1-tick worker turnaround,
+                // re-prep on the worker once instead of stalling the main thread with a sync TravelFlood + BuildPool.
+                if (prep.CanAct && prep.RequeueCount == 0
+                    && state.Pawn.MapHeld == prep.Map
+                    && prep.StartPos != state.Pawn.Position)
+                {
+                    try
+                    {
+                        long repStart = BudgetMeter.Now();
+                        MapTickSnapshot snap = snapshotPool.GetOrCapture(prep.Map, tick);
+                        prep.RequeueCount = 1;
+                        prep.PackOnMainThread(state, prep.Tier, tick, generation, snap, prepScratchContext, observations);
+                        Volatile.Write(ref prep.Status, 1);
+                        Interlocked.Increment(ref inFlightPrepCount);
+                        ThreadPool.UnsafeQueueUserWorkItem(prep, preferLocal: false);
+                        meter.AddSince(BudgetPart.Inputs, repStart);
+                        continue;
+                    }
+                    catch (Exception e)
+                    {
+                        state.InFlight = false;
+                        prep.State = null;
+                        prep.Pawn = null;
+                        prep.Map = null;
+                        prep.Snapshot = null;
+                        prep.Error = null;
+                        prep.RequeueCount = 0;
+                        Volatile.Write(ref prep.Status, 0);
+                        Failure = "The brain stopped after a model decision failed: " + e.Message;
+                        Log.ErrorOnce("[SmarterCombatAI] " + Name + " failed to re-prepare for " + state.Pawn + ": " + e,
+                            state.Pawn.thingIDNumber ^ 0x5CA0003);
+                        BrainTrace.Simple(TraceKind.Error, state.Pawn, "prep", note: e.Message);
+                        continue;
+                    }
                 }
 
                 AsyncWorkerSlot inferSlot = null;
@@ -407,6 +446,7 @@ namespace SmarterCombatAI.Control
                     prep.Map = null;
                     prep.Snapshot = null;
                     prep.Error = null;
+                    prep.RequeueCount = 0;
                     Volatile.Write(ref prep.Status, 0);
                 }
             }

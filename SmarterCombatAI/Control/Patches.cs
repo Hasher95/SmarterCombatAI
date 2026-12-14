@@ -532,6 +532,25 @@ namespace SmarterCombatAI.Control
         private static void Postfix(AvoidGrid __instance) => MapGeometryMirror.OnAvoidGridChanged(__instance.map);
     }
 
+    /// <summary>Bumps MapGeometryMirror.ReachabilityVersion whenever RimWorld clears its reachability cache.</summary>
+    [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCache))]
+    internal static class Patch_Reachability_ClearCache
+    {
+        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+    }
+
+    [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCacheFor))]
+    internal static class Patch_Reachability_ClearCacheFor
+    {
+        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+    }
+
+    [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCacheForHostile))]
+    internal static class Patch_Reachability_ClearCacheForHostile
+    {
+        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+    }
+
     /// <summary>Marks a pawn's ability cooldown state dirty so PollAbilities skips scanning when nothing is cooling.</summary>
     [HarmonyPatch(typeof(Ability), nameof(Ability.StartCooldown))]
     internal static class Patch_Ability_StartCooldown

@@ -294,6 +294,7 @@ namespace SmarterCombatAI.Observation
         public TierSettings Tier;
         public int SubmittedTick;
         public int Generation;
+        public int RequeueCount;
         public Exception Error;
         public int Status; // 0 = Free, 1 = Running, 2 = Ready
 

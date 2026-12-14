@@ -44,6 +44,10 @@ namespace SmarterCombatAI.Observation
             byte ceRequestedMask = 0;
             bool ceCanDamageZeroFill = false;
             bool vanillaPrimaryAvail = false;
+            bool vanillaPrimaryFast = false;
+            bool vanillaPrimaryApparelPrevents = false;
+            float vanillaPrimaryRangeSq = 0f;
+            MapGeometryMirror mirror = MapGeometryMirror.For(context.Map);
 
             if (ceModes)
             {
@@ -90,6 +94,18 @@ namespace SmarterCombatAI.Observation
             else if (primary.Present && !primary.Melee)
             {
                 vanillaPrimaryAvail = primary.Verb.Available();
+                if (vanillaPrimaryAvail && mirror != null)
+                {
+                    VerbProperties vp = primary.Verb.verbProps;
+                    float effRange = primary.Verb.EffectiveRange;
+                    if (!vp.IsMeleeAttack && effRange > 1.42f && !vp.mustCastOnOpenGround
+                        && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(primary.Verb))
+                    {
+                        vanillaPrimaryFast = true;
+                        vanillaPrimaryRangeSq = effRange * effRange;
+                        vanillaPrimaryApparelPrevents = primary.Verb.ApparelPreventsShooting();
+                    }
+                }
             }
 
             TraverseParms meleeParms = melee.Present
@@ -125,7 +141,9 @@ namespace SmarterCombatAI.Observation
                             && TargetAllowedBase(context, target, melee: true, hasArea, areaCenter, areaRadius))
                         {
                             bool canMelee = FloodTouches(context, target.Thing)
-                                || context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms);
+                                || (mirror != null
+                                    ? mirror.FastCanReach(pawn, target, PathEndMode.Touch, meleeParms)
+                                    : context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms));
                             mask[rowBase + meleeCol] = canMelee ? (byte)1 : (byte)0;
                         }
                     }
@@ -145,12 +163,20 @@ namespace SmarterCombatAI.Observation
                             if (slot.Melee)
                             {
                                 legal = FloodTouches(context, target.Thing)
-                                    || context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms);
+                                    || (mirror != null
+                                        ? mirror.FastCanReach(pawn, target, PathEndMode.Touch, meleeParms)
+                                        : context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms));
+                            }
+                            else if (slot.Verb == primary.Verb)
+                            {
+                                legal = vanillaPrimaryAvail
+                                    && (vanillaPrimaryFast
+                                        ? mirror.CanHitVanillaPawnTarget(pawn, slot.Verb, vanillaPrimaryRangeSq, target, vanillaPrimaryApparelPrevents)
+                                        : slot.Verb.CanHitTargetFrom(pawn.Position, target));
                             }
                             else
                             {
-                                legal = (slot.Verb == primary.Verb ? vanillaPrimaryAvail : slot.Verb.Available())
-                                    && slot.Verb.CanHitTargetFrom(pawn.Position, target);
+                                legal = slot.Verb.Available() && slot.Verb.CanHitTargetFrom(pawn.Position, target);
                             }
 
                             mask[rowBase + v] = legal ? (byte)1 : (byte)0;
@@ -296,7 +322,7 @@ namespace SmarterCombatAI.Observation
 
         // rwsim flood_touches: a cell the travel flood reached touches the thing (one of its cells or a
         // cardinal neighbour of one).
-        private static bool FloodTouches(DecisionContext context, Thing thing)
+        internal static bool FloodTouches(DecisionContext context, Thing thing)
         {
             CellRect rect = thing.OccupiedRect();
             for (int x = rect.minX; x <= rect.maxX; x++)

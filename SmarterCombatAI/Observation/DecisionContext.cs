@@ -316,6 +316,7 @@ namespace SmarterCombatAI.Observation
             if (cache != null)
             {
                 List<PawnTickCache.SpawnedPawnEntry> entries = cache.GetSpawnedPawns(Map, tick, memory);
+                bool meSimple = PawnTickCache.IsSimpleHostilityPawn(Pawn);
                 for (int i = 0; i < entries.Count; i++)
                 {
                     PawnTickCache.SpawnedPawnEntry e = entries[i];
@@ -327,8 +328,14 @@ namespace SmarterCombatAI.Observation
 
                     Faction theirs = e.Faction;
                     bool sameFaction = mine != null && theirs == mine;
-                    if (mine != null && theirs != null && !e.IsPrisoner && e.TrackedRace
-                        && (sameFaction || mine.RelationKindWith(theirs) == FactionRelationKind.Ally))
+                    bool allied = false;
+                    bool facHostile = false;
+                    if (mine != null && theirs != null && !sameFaction)
+                    {
+                        cache.GetFactionRelation(mine, theirs, out allied, out facHostile);
+                    }
+
+                    if (mine != null && theirs != null && !e.IsPrisoner && e.TrackedRace && (sameFaction || allied))
                     {
                         if (!e.Downed)
                         {
@@ -340,20 +347,25 @@ namespace SmarterCombatAI.Observation
                         OfferTeammate(other, dx * dx + dz * dz, e.ThingId);
                     }
 
-                    if (pawnSpawned && !e.Fogged && !e.Invisible && !e.PeacefulNonCombatant
-                        && !(sameFaction && !meMental && !e.InMentalState && !mePrisoner && !e.IsPrisoner)
-                        && Pawn.HostileTo(other))
+                    if (pawnSpawned && !e.Fogged && !e.Invisible && !e.PeacefulNonCombatant)
                     {
-                        if (!e.Downed)
-                        {
-                            StandingEnemies++;
-                        }
+                        bool isHostile = meSimple && e.SimpleHostility
+                            ? facHostile
+                            : Pawn.HostileTo(other);
 
-                        if (attention > 0)
+                        if (isHostile)
                         {
-                            int dx = e.Position.x - ox;
-                            int dz = e.Position.z - oz;
-                            OfferEnemy(other, e.Downed, dx * dx + dz * dz, e.ThingId, attention);
+                            if (!e.Downed)
+                            {
+                                StandingEnemies++;
+                            }
+
+                            if (attention > 0)
+                            {
+                                int dx = e.Position.x - ox;
+                                int dz = e.Position.z - oz;
+                                OfferEnemy(other, e.Downed, dx * dx + dz * dz, e.ThingId, attention);
+                            }
                         }
                     }
                 }

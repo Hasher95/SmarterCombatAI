@@ -27,12 +27,12 @@ namespace SmarterCombatAI.Observation
         public static bool IsUntargetableInfrastructure(Building building) =>
             !IsExposed(building.def) && RoleOf(building.GetComp<CompPower>()) != PowerRole.None;
 
-        private static bool IsExposed(ThingDef def) =>
+        internal static bool IsExposed(ThingDef def) =>
             def.selectable && def.useHitPoints && def.destroyable
             && def.building != null && def.building.isTargetable
             && def.building.canBeDamagedByAttacks && !def.building.ai_neverTrashThis;
 
-        private static PowerRole RoleOf(CompPower comp) => comp switch
+        internal static PowerRole RoleOf(CompPower comp) => comp switch
         {
             CompPowerBattery => PowerRole.Battery,
             CompPowerTransmitter => PowerRole.Transmitter,
@@ -53,6 +53,11 @@ namespace SmarterCombatAI.Observation
 
             CompPower comp = building.GetComp<CompPower>();
             PowerRole role = RoleOf(comp);
+            ReadPreResolved(context, comp, role, ref structure);
+        }
+
+        internal void ReadPreResolved(DecisionContext context, CompPower comp, PowerRole role, ref StructureInfo structure)
+        {
             PowerNet net = comp?.PowerNet;
             if (role == PowerRole.None || net == null)
             {

@@ -134,11 +134,11 @@ namespace SmarterCombatAI.Observation
                 {
                     if (dual[i])
                     {
-                        DualUses(pawn, usables[i], frame, out targets, out ends);
+                        DualUses(pawn, usables[i], frame, context, out targets, out ends);
                     }
                     else
                     {
-                        targets = Uses(pawn, usables[i], values[i].TargetMode, dutyControl);
+                        targets = Uses(pawn, usables[i], values[i].TargetMode, dutyControl, context);
                     }
                 }
 
@@ -287,7 +287,7 @@ namespace SmarterCombatAI.Observation
             }
         }
 
-        private ulong Uses(Pawn pawn, BrainUsable usable, TargetMode mode, DutyControl dutyControl)
+        private ulong Uses(Pawn pawn, BrainUsable usable, TargetMode mode, DutyControl dutyControl, DecisionContext context)
         {
             SlotRange(usable.Kind, mode, out int first, out int end);
             ulong targets = 0;
@@ -308,7 +308,7 @@ namespace SmarterCombatAI.Observation
                     }
                 }
 
-                if (Legal(pawn, usable, target))
+                if (Legal(pawn, usable, target, context))
                 {
                     targets |= 1UL << slot;
                 }
@@ -320,7 +320,7 @@ namespace SmarterCombatAI.Observation
         // A dual-target usable (rwsim mask.cpp legal_uses): each first target the query accepts up to its
         // destination, the destinations it accepts with that target, then the one destination set the
         // mask can hold (UseAbilityMask.ChooseDestinations).
-        private void DualUses(Pawn pawn, BrainUsable usable, ObservationFrame frame, out ulong targets, out uint ends)
+        private void DualUses(Pawn pawn, BrainUsable usable, ObservationFrame frame, DecisionContext context, out ulong targets, out uint ends)
         {
             SlotRange(usable.Kind, TargetMode.DualPawnToCell, out int first, out int end);
             Array.Clear(allowed, 0, allowed.Length);
@@ -348,7 +348,7 @@ namespace SmarterCombatAI.Observation
 
                 if (usable.Kind == UsableKind.Carry)
                 {
-                    if (target.Thing is Pawn takee && DraftedOrders.CarryTakeeLegal(pawn, takee))
+                    if (target.Thing is Pawn takee && DraftedOrders.CarryTakeeLegal(pawn, takee, context))
                     {
                         allowed[slot] = carryCells;
                     }
@@ -386,22 +386,22 @@ namespace SmarterCombatAI.Observation
         }
 
         // The usable's own legality query at a first target (rwsim usable_legal), past its user's checks.
-        private static bool Legal(Pawn pawn, BrainUsable usable, LocalTargetInfo target)
+        private static bool Legal(Pawn pawn, BrainUsable usable, LocalTargetInfo target, DecisionContext context)
         {
             switch (usable.Kind)
             {
-                case UsableKind.FieldTend: return target.Thing is Pawn patient && DraftedOrders.FieldTendLegal(pawn, patient);
-                case UsableKind.BeatFire: return target.Thing is Pawn burning && DraftedOrders.BeatFireLegal(pawn, burning);
+                case UsableKind.FieldTend: return target.Thing is Pawn patient && DraftedOrders.FieldTendLegal(pawn, patient, context);
+                case UsableKind.BeatFire: return target.Thing is Pawn burning && DraftedOrders.BeatFireLegal(pawn, burning, context);
                 case UsableKind.Reload:
                 case UsableKind.SwitchAmmo: return target.Thing == pawn && CeDetector.Api.AmmoReady(pawn, usable);
                 case UsableKind.SwitchWeapon: return target.Thing == pawn && WeaponOrders.SwitchLegal(pawn, usable.Weapon);
-                case UsableKind.Pickup: return !target.HasThing && WeaponOrders.PickupLegal(pawn, target.Cell);
+                case UsableKind.Pickup: return !target.HasThing && WeaponOrders.PickupLegal(pawn, target.Cell, context);
                 case UsableKind.PickupToInventory:
                     return !target.HasThing && CeDetector.Api.CanPickup(pawn, WeaponDescriptions.WeaponAt(pawn.Map, target.Cell));
                 case UsableKind.ManTurret: return MountOrders.ManTurretLegal(pawn, target);
                 case UsableKind.TargetTurret: return MountOrders.TargetTurretLegal(pawn, target);
-                case UsableKind.WearApparel: return !target.HasThing && GearOrders.WearLegal(pawn, target.Cell);
-                case UsableKind.UseOutfitStand: return !target.HasThing && GearOrders.SwapLegal(pawn, target.Cell);
+                case UsableKind.WearApparel: return !target.HasThing && GearOrders.WearLegal(pawn, target.Cell, context);
+                case UsableKind.UseOutfitStand: return !target.HasThing && GearOrders.SwapLegal(pawn, target.Cell, context);
                 default: return UsableQueries.TargetLegal(pawn, usable, target);
             }
         }

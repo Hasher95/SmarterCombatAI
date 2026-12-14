@@ -4,6 +4,7 @@ using HarmonyLib;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
+using SmarterCombatAI.Replay;
 using Verse;
 using Verse.AI;
 
@@ -37,6 +38,27 @@ namespace SmarterCombatAI.Observation
         private static readonly CeArmorProfile PreviewArmor = new CeArmorProfile();
         private static readonly List<Apparel> After = new List<Apparel>(16);
         private static readonly List<Apparel> ToStand = new List<Apparel>(8);
+
+        private static readonly Dictionary<ThingDef, ApparelDefInfo> ApparelDefCache = new Dictionary<ThingDef, ApparelDefInfo>(64);
+        private static readonly Dictionary<int, CachedEquipDelay> EquipDelayCache = new Dictionary<int, CachedEquipDelay>(256);
+        private const int EquipDelayCacheTtlTicks = 120;
+        private const int EquipDelayCacheMaxEntries = 2048;
+
+        private struct ApparelDefInfo
+        {
+            public bool IsShield;
+            public bool IsPack;
+            public float VacuumOffset;
+        }
+
+        private struct CachedEquipDelay
+        {
+            public int Tick;
+            public int HitPoints;
+            public int Ticks;
+        }
+
+        internal static void ClearCache() => EquipDelayCache.Clear();
 
         /// <summary>Appends the Wear order when apparel lies spawned on the map, then the swap when a stand holds something.</summary>
         public static void Append(Pawn pawn, List<BrainUsable> output)
@@ -126,7 +148,9 @@ namespace SmarterCombatAI.Observation
         /// checks): a path to touch it, not burning, no locked apparel replaced, a mutant that may wear
         /// apparel, the body parts to wear it, EquipmentUtility.CanEquip, and JobDriver_Wear's reservation.
         /// </summary>
-        public static bool WearLegal(Pawn pawn, IntVec3 cell)
+        public static bool WearLegal(Pawn pawn, IntVec3 cell) => WearLegal(pawn, cell, null);
+
+        internal static bool WearLegal(Pawn pawn, IntVec3 cell, DecisionContext ctx)
         {
             Apparel apparel = ApparelAt(pawn.Map, cell);
             if (apparel == null || !UserReady(pawn) || !apparel.Spawned || apparel.Map != pawn.Map)
@@ -134,7 +158,11 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            if (!pawn.CanReach(apparel, PathEndMode.ClosestTouch, Danger.Deadly) || apparel.IsBurning())
+            bool reachable = (ctx != null && ctx.TravelTicks(apparel.Position) >= 0)
+                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, apparel, PathEndMode.ClosestTouch,
+                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? pawn.CanReach(apparel, PathEndMode.ClosestTouch, Danger.Deadly));
+            if (!reachable || apparel.IsBurning())
             {
                 return false;
             }
@@ -156,7 +184,9 @@ namespace SmarterCombatAI.Observation
         /// The swap at the stand on the cell (rwsim use_outfit_stand_refusal; the stand's float menu): a
         /// path to its interaction cell, something held, and JobDriver_UseOutfitStand's reservation.
         /// </summary>
-        public static bool SwapLegal(Pawn pawn, IntVec3 cell)
+        public static bool SwapLegal(Pawn pawn, IntVec3 cell) => SwapLegal(pawn, cell, null);
+
+        internal static bool SwapLegal(Pawn pawn, IntVec3 cell, DecisionContext ctx)
         {
             Building_OutfitStand stand = StandAt(pawn.Map, cell);
             if (stand == null || !UserReady(pawn) || !stand.Spawned)
@@ -164,7 +194,11 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            if (!pawn.CanReach(stand, PathEndMode.InteractionCell, Danger.Deadly) || stand.HeldItems.Count == 0)
+            bool reachable = (ctx != null && ctx.TravelTicks(stand.InteractionCell) >= 0)
+                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, stand, PathEndMode.InteractionCell,
+                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? pawn.CanReach(stand, PathEndMode.InteractionCell, Danger.Deadly));
+            if (!reachable || stand.HeldItems.Count == 0)
             {
                 return false;
             }
@@ -298,7 +332,11 @@ namespace SmarterCombatAI.Observation
         /// (replacing what it cannot be worn with), else the swap at a stocked stand there. Absent
         /// otherwise. <paramref name="before"/> holds the pawn's current armor.
         /// </summary>
-        public static GearValues Describe(Pawn pawn, IntVec3 cell, bool combatExtended, in ArmorRatings before)
+        public static GearValues Describe(Pawn pawn, IntVec3 cell, bool combatExtended, in ArmorRatings before) =>
+            Describe(pawn, cell, combatExtended, in before, hasNatural: false, default);
+
+        internal static GearValues Describe(Pawn pawn, IntVec3 cell, bool combatExtended, in ArmorRatings before,
+            bool hasNatural, in PawnReader.PawnNaturalArmor natural)
         {
             var values = default(GearValues);
             Map map = pawn.Map;
@@ -357,7 +395,7 @@ namespace SmarterCombatAI.Observation
 
             ArmorRatings then = combatExtended
                 ? CeDetector.Api.ReadArmor(pawn, After, PreviewArmor)
-                : PawnReader.Armor(pawn, After);
+                : (hasNatural ? PawnReader.Armor(pawn, After, in natural) : PawnReader.Armor(pawn, After));
             values.SetArmorDeltas(then.Sharp - before.Sharp, then.Blunt - before.Blunt, then.Heat - before.Heat, combatExtended);
             values.GivesShieldBelt = GivesShield(After) && !GivesShield(worn);
             values.GivesUtilityPack = GivesPack(After) && !GivesPack(worn);
@@ -445,13 +483,75 @@ namespace SmarterCombatAI.Observation
             apparel.PawnCanWear(pawn) && ApparelUtility.HasPartsToWear(pawn, apparel.def)
             && (!CompBiocodable.IsBiocoded(apparel) || CompBiocodable.IsBiocodedFor(apparel, pawn));
 
-        private static int EquipDelayTicks(Thing apparel) => (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * 60f);
+        private static int EquipDelayTicks(Thing apparel)
+        {
+            if (LiveCombatReplay.Enabled)
+            {
+                return (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * 60f);
+            }
+
+            int tick = Find.TickManager?.TicksGame ?? 0;
+            int id = apparel.thingIDNumber;
+            int hp = apparel.HitPoints;
+            if (EquipDelayCache.TryGetValue(id, out CachedEquipDelay cached)
+                && cached.HitPoints == hp
+                && tick >= cached.Tick && tick - cached.Tick < EquipDelayCacheTtlTicks)
+            {
+                return cached.Ticks;
+            }
+
+            if (EquipDelayCache.Count > EquipDelayCacheMaxEntries)
+            {
+                EquipDelayCache.Clear();
+            }
+
+            int ticks = (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * 60f);
+            EquipDelayCache[id] = new CachedEquipDelay { Tick = tick, HitPoints = hp, Ticks = ticks };
+            return ticks;
+        }
+
+        private static ApparelDefInfo GetApparelDefInfo(ThingDef def)
+        {
+            if (ApparelDefCache.TryGetValue(def, out ApparelDefInfo cached))
+            {
+                return cached;
+            }
+
+            bool isShield = def.GetCompProperties<CompProperties_Shield>() != null;
+            bool isPack = false;
+            List<VerbProperties> verbs = def.Verbs;
+            for (int v = 0; v < verbs.Count; v++)
+            {
+                if (Usables.IsPackVerb(verbs[v]))
+                {
+                    isPack = true;
+                    break;
+                }
+            }
+
+            float vacOffset = 0f;
+            List<StatModifier> offsets = def.equippedStatOffsets;
+            if (offsets != null)
+            {
+                for (int s = 0; s < offsets.Count; s++)
+                {
+                    if (offsets[s].stat == StatDefOf.VacuumResistance)
+                    {
+                        vacOffset += offsets[s].value;
+                    }
+                }
+            }
+
+            var info = new ApparelDefInfo { IsShield = isShield, IsPack = isPack, VacuumOffset = vacOffset };
+            ApparelDefCache[def] = info;
+            return info;
+        }
 
         private static bool GivesShield(List<Apparel> worn)
         {
             for (int i = 0; i < worn.Count; i++)
             {
-                if (worn[i].def.GetCompProperties<CompProperties_Shield>() != null)
+                if (GetApparelDefInfo(worn[i].def).IsShield)
                 {
                     return true;
                 }
@@ -464,13 +564,9 @@ namespace SmarterCombatAI.Observation
         {
             for (int i = 0; i < worn.Count; i++)
             {
-                List<VerbProperties> verbs = worn[i].def.Verbs;
-                for (int v = 0; v < verbs.Count; v++)
+                if (GetApparelDefInfo(worn[i].def).IsPack)
                 {
-                    if (Usables.IsPackVerb(verbs[v]))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
 
@@ -482,19 +578,7 @@ namespace SmarterCombatAI.Observation
             float total = 0f;
             for (int i = 0; i < worn.Count; i++)
             {
-                List<StatModifier> offsets = worn[i].def.equippedStatOffsets;
-                if (offsets == null)
-                {
-                    continue;
-                }
-
-                for (int s = 0; s < offsets.Count; s++)
-                {
-                    if (offsets[s].stat == StatDefOf.VacuumResistance)
-                    {
-                        total += offsets[s].value;
-                    }
-                }
+                total += GetApparelDefInfo(worn[i].def).VacuumOffset;
             }
 
             return total;

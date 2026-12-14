@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RimWorld;
+using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Replay;
 using Verse;
 using Verse.AI;
@@ -62,12 +63,32 @@ namespace SmarterCombatAI.Observation
 
         private static readonly StructureOrder Order = new StructureOrder();
         private static readonly Dictionary<ThingDef, DefStructureFlags> DefFlagsCache = new Dictionary<ThingDef, DefStructureFlags>();
+        private static readonly Dictionary<int, CachedFlammability> FlammabilityCache = new Dictionary<int, CachedFlammability>(512);
+        private const int FlammabilityCacheTtlTicks = 120;
+        private const int FlammabilityCacheMaxEntries = 4096;
+
+        private struct CachedFlammability
+        {
+            public int Tick;
+            public int HitPoints;
+            public bool FlammableBase;
+        }
+
+        private struct CachedFactionRelation
+        {
+            public Faction Faction;
+            public StructureRelation Relation;
+        }
+
+        internal static void ClearStaticCache() => FlammabilityCache.Clear();
 
         private readonly List<Building> blockers = new List<Building>(2);
         private readonly HashSet<Building> coverBuildings = new HashSet<Building>();
         private readonly HashSet<Building> consideredBuildings = new HashSet<Building>();
         private readonly PowerTargets powerTargets = new PowerTargets();
         private readonly Dictionary<PathBlockerKey, PathBlockerEntry> pathBlockerCache = new Dictionary<PathBlockerKey, PathBlockerEntry>();
+        private readonly CachedFactionRelation[] factionRelationCache = new CachedFactionRelation[8];
+        private int factionRelationCount;
         private Map pathBlockerMap;
         private int pathBlockerGeomVersion = -1;
 
@@ -108,6 +129,7 @@ namespace SmarterCombatAI.Observation
         private struct PathBlockerEntry
         {
             public int Tick;
+            public int DoorCloseVersion;
             public Building Blocker;
         }
 
@@ -166,9 +188,16 @@ namespace SmarterCombatAI.Observation
             Structures.Clear();
             powerTargets.Clear();
             consideredBuildings.Clear();
+            factionRelationCount = 0;
             if (context.Map == null)
             {
                 return;
+            }
+
+            int tick = context.Tick;
+            if (!LiveCombatReplay.Enabled && FlammabilityCache.Count > FlammabilityCacheMaxEntries)
+            {
+                FlammabilityCache.Clear();
             }
 
             FindPathBlockers(context);
@@ -176,13 +205,45 @@ namespace SmarterCombatAI.Observation
             bool hasCover = coverBuildings.Count > 0;
             bool hasBlockers = blockers.Count > 0;
 
-            List<Building> candidates = MapBuildingCache.Structures(context.Map);
+            List<MapBuildingCache.CachedStructureEntry> candidates = MapBuildingCache.StructureEntries(context.Map);
             for (int i = 0; i < candidates.Count; i++)
             {
-                Building building = candidates[i];
-                if (consideredBuildings.Add(building))
+                MapBuildingCache.CachedStructureEntry entry = candidates[i];
+                Building building = entry.Building;
+                if (!building.Spawned || building.Destroyed)
                 {
-                    Consider(context, building, hasCover, hasBlockers);
+                    continue;
+                }
+
+                bool cover = hasCover && entry.PossibleCover && coverBuildings.Contains(building);
+                bool pathBlocker = hasBlockers && blockers.Contains(building);
+                StructureRelation relation = RelationOfCached(context, building);
+                if (!entry.Turret && !entry.Door && !cover && !entry.PowerOrExplosive && !pathBlocker
+                    && (!entry.HasExposedPowerRole || relation != StructureRelation.Hostile))
+                {
+                    continue;
+                }
+
+                var info = new StructureInfo
+                {
+                    Thing = building,
+                    Turret = entry.Turret,
+                    Door = entry.Door,
+                    Wall = entry.Wall,
+                    Cover = cover,
+                    PowerOrExplosive = entry.PowerOrExplosive,
+                    PathBlocker = pathBlocker,
+                    Relation = relation,
+                };
+                if (entry.HasExposedPowerRole && relation == StructureRelation.Hostile)
+                {
+                    powerTargets.ReadPreResolved(context, entry.PowerComp, entry.PowerRole, ref info);
+                }
+
+                if (entry.Turret || entry.Door || cover || entry.PowerOrExplosive || pathBlocker || info.PoweredDefenses > 0)
+                {
+                    info.Flammable = IsFlammableFast(building, tick);
+                    Structures.Add(info);
                 }
             }
 
@@ -190,9 +251,9 @@ namespace SmarterCombatAI.Observation
             {
                 foreach (Building cover in coverBuildings)
                 {
-                    if (consideredBuildings.Add(cover))
+                    if (!MapBuildingCache.IsCachedStructure(cover) && consideredBuildings.Add(cover))
                     {
-                        Consider(context, cover, hasCover, hasBlockers);
+                        Consider(context, cover, hasCover, hasBlockers, tick, skipInfraCheck: false);
                     }
                 }
             }
@@ -200,9 +261,9 @@ namespace SmarterCombatAI.Observation
             for (int i = 0; i < blockers.Count; i++)
             {
                 Building blocker = blockers[i];
-                if (consideredBuildings.Add(blocker))
+                if (!MapBuildingCache.IsCachedStructure(blocker) && consideredBuildings.Add(blocker))
                 {
-                    Consider(context, blocker, hasCover, hasBlockers);
+                    Consider(context, blocker, hasCover, hasBlockers, tick, skipInfraCheck: false);
                 }
             }
 
@@ -219,8 +280,8 @@ namespace SmarterCombatAI.Observation
                 {
                     Thing = item,
                     PowerOrExplosive = true,
-                    Flammable = item.FlammableNow,
-                    Relation = RelationOf(context, item),
+                    Flammable = IsFlammableFast(item, tick),
+                    Relation = RelationOfCached(context, item),
                 });
             }
 
@@ -228,18 +289,108 @@ namespace SmarterCombatAI.Observation
             Structures.Sort(Order);
         }
 
-        private void Consider(DecisionContext context, Building building, bool hasCover, bool hasBlockers)
+        private StructureRelation RelationOfCached(DecisionContext context, Thing thing)
         {
-            if (!building.Spawned || building.Destroyed || PowerTargets.IsUntargetableInfrastructure(building))
+            Faction faction = thing.Faction;
+            if (faction == null)
+            {
+                return StructureRelation.Neutral;
+            }
+
+            for (int i = 0; i < factionRelationCount; i++)
+            {
+                if (factionRelationCache[i].Faction == faction)
+                {
+                    return factionRelationCache[i].Relation;
+                }
+            }
+
+            StructureRelation relation = RelationOf(context, thing);
+            if (factionRelationCount < factionRelationCache.Length)
+            {
+                factionRelationCache[factionRelationCount++] = new CachedFactionRelation
+                {
+                    Faction = faction,
+                    Relation = relation,
+                };
+            }
+
+            return relation;
+        }
+
+        private static bool IsFlammableFast(Thing thing, int tick)
+        {
+            if (LiveCombatReplay.Enabled)
+            {
+                return thing.FlammableNow;
+            }
+
+            int id = thing.thingIDNumber;
+            int hp = thing.HitPoints;
+            bool baseFlammable;
+            if (FlammabilityCache.TryGetValue(id, out CachedFlammability cached)
+                && cached.HitPoints == hp
+                && tick >= cached.Tick && tick - cached.Tick < FlammabilityCacheTtlTicks)
+            {
+                baseFlammable = cached.FlammableBase;
+            }
+            else
+            {
+                baseFlammable = thing.GetStatValue(StatDefOf.Flammability) >= 0.01f;
+                FlammabilityCache[id] = new CachedFlammability
+                {
+                    Tick = tick,
+                    HitPoints = hp,
+                    FlammableBase = baseFlammable,
+                };
+            }
+
+            if (!baseFlammable)
+            {
+                return false;
+            }
+
+            if (thing.Spawned && !thing.FireBulwark)
+            {
+                List<Thing> things = thing.Position.GetThingList(thing.Map);
+                if (things != null)
+                {
+                    for (int i = 0; i < things.Count; i++)
+                    {
+                        if (things[i].FireBulwark)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private void Consider(DecisionContext context, Building building, bool hasCover, bool hasBlockers, int tick, bool skipInfraCheck)
+        {
+            if (!building.Spawned || building.Destroyed)
             {
                 return;
             }
 
             DefStructureFlags flags = GetDefFlags(building.def);
+            if (!skipInfraCheck && flags.HasPower && PowerTargets.IsUntargetableInfrastructure(building))
+            {
+                return;
+            }
+
             bool door = flags.Door && building is Building_Door;
             bool cover = hasCover && flags.PossibleCover && coverBuildings.Contains(building);
             bool pathBlocker = hasBlockers && blockers.Contains(building);
             if (!flags.Turret && !door && !cover && !flags.PowerOrExplosive && !pathBlocker && !flags.HasPower)
+            {
+                return;
+            }
+
+            StructureRelation relation = RelationOfCached(context, building);
+            if (!flags.Turret && !door && !cover && !flags.PowerOrExplosive && !pathBlocker && relation != StructureRelation.Hostile)
             {
                 return;
             }
@@ -253,16 +404,16 @@ namespace SmarterCombatAI.Observation
                 Cover = cover,
                 PowerOrExplosive = flags.PowerOrExplosive,
                 PathBlocker = pathBlocker,
-                Flammable = building.FlammableNow,
-                Relation = RelationOf(context, building),
+                Relation = relation,
             };
-            if (flags.HasPower)
+            if (flags.HasPower && relation == StructureRelation.Hostile)
             {
                 powerTargets.Read(context, ref info);
             }
 
             if (flags.Turret || door || cover || flags.PowerOrExplosive || pathBlocker || info.PoweredDefenses > 0)
             {
+                info.Flammable = IsFlammableFast(building, tick);
                 Structures.Add(info);
             }
         }
@@ -374,16 +525,19 @@ namespace SmarterCombatAI.Observation
             }
 
             bool useCache = !LiveCombatReplay.Enabled;
-            int geomVer = MapGeometryMirror.For(map).PathEdificeVersion;
-            if (useCache && (pathBlockerMap != map || pathBlockerGeomVersion != geomVer || pathBlockerCache.Count > 2048))
+            MapGeometryMirror mirror = MapGeometryMirror.For(map);
+            int staticVer = mirror.StaticEdificeVersion;
+            int doorCloseVer = mirror.DoorCloseVersion;
+            if (useCache && (pathBlockerMap != map || pathBlockerGeomVersion != staticVer || pathBlockerCache.Count > 2048))
             {
                 pathBlockerCache.Clear();
                 pathBlockerMap = map;
-                pathBlockerGeomVersion = geomVer;
+                pathBlockerGeomVersion = staticVer;
             }
 
             int tick = context.Tick;
             int factionId = pawn.Faction?.loadID ?? -1;
+            bool checkDoorClose = context.Role != TeamRole.Defender;
             TraverseParms parms = TraverseParms.For(pawn, Danger.Deadly, TraverseMode.PassAllDestroyableThings);
             for (int i = 0; i < context.Objectives.Count; i++)
             {
@@ -404,11 +558,29 @@ namespace SmarterCombatAI.Observation
                     int bucketZ = pawn.Position.z >> shift;
                     key = new PathBlockerKey(bucketX, bucketZ, factionId, map.cellIndices.CellToIndex(objective));
                     if (pathBlockerCache.TryGetValue(key, out PathBlockerEntry entry)
-                        && tick >= entry.Tick && tick - entry.Tick < PathBlockerTtlTicks
-                        && (entry.Blocker == null || (entry.Blocker.Spawned && !entry.Blocker.Destroyed)))
+                        && tick >= entry.Tick && tick - entry.Tick < PathBlockerTtlTicks)
                     {
-                        found = entry.Blocker;
-                        hit = true;
+                        if (entry.Blocker != null)
+                        {
+                            if (entry.Blocker.Spawned && !entry.Blocker.Destroyed
+                                && !(entry.Blocker is Building_Door bd && bd.Open))
+                            {
+                                found = entry.Blocker;
+                                hit = true;
+                            }
+                        }
+                        else if (!checkDoorClose || entry.DoorCloseVersion == doorCloseVer)
+                        {
+                            hit = true;
+                        }
+                        else if (mirror.FastCanReach(pawn, objective, PathEndMode.OnCell,
+                            TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false)))
+                        {
+                            // An unrelated door closed elsewhere; the objective is still directly reachable.
+                            entry.DoorCloseVersion = doorCloseVer;
+                            pathBlockerCache[key] = entry;
+                            hit = true;
+                        }
                     }
                 }
 
@@ -424,7 +596,12 @@ namespace SmarterCombatAI.Observation
 
                     if (useCache)
                     {
-                        pathBlockerCache[key] = new PathBlockerEntry { Tick = tick, Blocker = found };
+                        pathBlockerCache[key] = new PathBlockerEntry
+                        {
+                            Tick = tick,
+                            DoorCloseVersion = doorCloseVer,
+                            Blocker = found,
+                        };
                     }
                 }
 

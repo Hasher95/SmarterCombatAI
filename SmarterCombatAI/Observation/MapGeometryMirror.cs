@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using RimWorld;
+using SmarterCombatAI.Replay;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Verse;
@@ -71,6 +73,12 @@ namespace SmarterCombatAI.Observation
         /// <summary>Incremented only when an impassable edifice, fence, or door registers/deregisters/toggles.</summary>
         public int PathEdificeVersion;
 
+        /// <summary>Incremented only when an impassable edifice, fence, or door registers/deregisters (not door open/close).</summary>
+        public int StaticEdificeVersion;
+
+        /// <summary>Incremented when a door closes (may turn a previously clear hostile breach path into a blocked door).</summary>
+        public int DoorCloseVersion;
+
         /// <summary>Incremented when any non-pawn static non-standable thing changes on a cell.</summary>
         public int NonStandableVersion;
 
@@ -80,8 +88,15 @@ namespace SmarterCombatAI.Observation
         /// <summary>Incremented when AvoidGrid regenerates on this map.</summary>
         public int AvoidGridVersion;
 
+        /// <summary>Incremented when RimWorld clears ReachabilityCache or doors/edifices change.</summary>
+        public int ReachabilityVersion;
+
         private const int GridRingSize = 8;
+        private const int GeometryRingSize = 4;
         private const int GridSafetyRefreshTicks = 60;
+        private const int ReachCacheMaxEntries = 4096;
+
+        private static readonly Dictionary<Type, bool> VerbOverridesCanHitCache = new Dictionary<Type, bool>(32);
 
         private readonly Map map;
         private GeometrySnapshot cachedSnapshot;
@@ -89,6 +104,22 @@ namespace SmarterCombatAI.Observation
         private int snapshotCovVer = -1;
         private int snapshotEdifVer = -1;
         private int snapshotNonStandVer = -1;
+
+        // Pooled copy-on-write rings for GeometrySnapshot layers so wall/tree destruction never allocates on the LOH.
+        private readonly byte[][] canSeeOverRing = new byte[GeometryRingSize][];
+        private readonly byte[][] hasCoverRing = new byte[GeometryRingSize][];
+        private readonly byte[][] adjCoverRing = new byte[GeometryRingSize][];
+        private int losRingCursor = -1;
+        private readonly float[][] coverBlockRing = new float[GeometryRingSize][];
+        private int covRingCursor = -1;
+        private readonly byte[][] edifCornerRing = new byte[GeometryRingSize][];
+        private readonly byte[][] isDoorRing = new byte[GeometryRingSize][];
+        private int edifRingCursor = -1;
+        private readonly byte[][] nonStandRing = new byte[GeometryRingSize][];
+        private int nonStandRingCursor = -1;
+
+        private readonly Dictionary<ReachKey, bool> reachCache = new Dictionary<ReachKey, bool>(256);
+        private int reachCacheVersion = -1;
 
         private readonly int[][] normalPathRing = new int[GridRingSize][];
         private readonly int[][] fencePathRing = new int[GridRingSize][];
@@ -197,6 +228,8 @@ namespace SmarterCombatAI.Observation
             if (building is Building_Door || building.def.passability == Traversability.Impassable || building.def.IsFence)
             {
                 mirror.PathEdificeVersion++;
+                mirror.StaticEdificeVersion++;
+                mirror.ReachabilityVersion++;
             }
         }
 
@@ -228,6 +261,26 @@ namespace SmarterCombatAI.Observation
             mirror.RefreshEdificeRect(rect);
             mirror.RefreshCoverRect(rect);
             mirror.PathEdificeVersion++;
+            mirror.ReachabilityVersion++;
+            if (!door.Open)
+            {
+                mirror.DoorCloseVersion++;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void OnReachabilityChanged(Map map)
+        {
+            if (!hasAnyMirrors || map == null)
+            {
+                return;
+            }
+
+            MapGeometryMirror mirror = TryGet(map);
+            if (mirror != null)
+            {
+                mirror.ReachabilityVersion++;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -367,20 +420,71 @@ namespace SmarterCombatAI.Observation
             bool edifDirty = prev == null || snapshotEdifVer != PathEdificeVersion;
             bool nonStandDirty = prev == null || snapshotNonStandVer != NonStandableVersion;
 
+            byte[] snapSee = prev?.CanSeeOver;
+            byte[] snapHasCov = prev?.HasCover;
+            byte[] snapAdjCov = prev?.AdjCoverCount;
+            if (losDirty)
+            {
+                losRingCursor = (losRingCursor + 1) & (GeometryRingSize - 1);
+                snapSee = CopyPooledBytes(canSeeOverRing, losRingCursor, CanSeeOver, Cells);
+                snapHasCov = CopyPooledBytes(hasCoverRing, losRingCursor, HasCover, Cells);
+                snapAdjCov = CopyPooledBytes(adjCoverRing, losRingCursor, AdjCoverCount, Cells);
+            }
+
+            float[] snapCovBlock = prev?.CoverBlock;
+            if (covDirty)
+            {
+                covRingCursor = (covRingCursor + 1) & (GeometryRingSize - 1);
+                float[] dst = coverBlockRing[covRingCursor];
+                if (dst == null || dst.Length != Cells)
+                {
+                    dst = new float[Cells];
+                    coverBlockRing[covRingCursor] = dst;
+                }
+
+                Buffer.BlockCopy(CoverBlock, 0, dst, 0, Cells * sizeof(float));
+                snapCovBlock = dst;
+            }
+
+            byte[] snapCorner = prev?.EdificeBlocksCorner;
+            byte[] snapDoor = prev?.IsDoor;
+            if (edifDirty)
+            {
+                edifRingCursor = (edifRingCursor + 1) & (GeometryRingSize - 1);
+                snapCorner = CopyPooledBytes(edifCornerRing, edifRingCursor, EdificeBlocksCorner, Cells);
+                snapDoor = CopyPooledBytes(isDoorRing, edifRingCursor, IsDoor, Cells);
+            }
+
+            byte[] snapNonStand = prev?.NonStandableStatic;
+            if (nonStandDirty)
+            {
+                nonStandRingCursor = (nonStandRingCursor + 1) & (GeometryRingSize - 1);
+                snapNonStand = CopyPooledBytes(nonStandRing, nonStandRingCursor, NonStandableStatic, Cells);
+            }
+
             cachedSnapshot = new GeometrySnapshot(
                 SizeX, SizeZ, LosVersion, CoverVersion,
-                losDirty ? (byte[])CanSeeOver.Clone() : prev.CanSeeOver,
-                losDirty ? (byte[])HasCover.Clone() : prev.HasCover,
-                covDirty ? (float[])CoverBlock.Clone() : prev.CoverBlock,
-                losDirty ? (byte[])AdjCoverCount.Clone() : prev.AdjCoverCount,
-                edifDirty ? (byte[])EdificeBlocksCorner.Clone() : prev.EdificeBlocksCorner,
-                edifDirty ? (byte[])IsDoor.Clone() : prev.IsDoor,
-                nonStandDirty ? (byte[])NonStandableStatic.Clone() : prev.NonStandableStatic);
+                snapSee, snapHasCov, snapCovBlock, snapAdjCov,
+                snapCorner, snapDoor, snapNonStand);
             snapshotLosVer = LosVersion;
             snapshotCovVer = CoverVersion;
             snapshotEdifVer = PathEdificeVersion;
             snapshotNonStandVer = NonStandableVersion;
             return cachedSnapshot;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static byte[] CopyPooledBytes(byte[][] ring, int cursor, byte[] src, int length)
+        {
+            byte[] dst = ring[cursor];
+            if (dst == null || dst.Length != length)
+            {
+                dst = new byte[length];
+                ring[cursor] = dst;
+            }
+
+            Buffer.BlockCopy(src, 0, dst, 0, length);
+            return dst;
         }
 
         /// <summary>
@@ -1082,6 +1186,292 @@ namespace SmarterCombatAI.Observation
 
             line = new ShootLine(root, targetCell);
             return false;
+        }
+
+        /// <summary>True when <paramref name="verb"/>'s runtime class overrides <see cref="Verb.CanHitTargetFrom"/>.</summary>
+        public static bool VerbOverridesCanHitTargetFrom(Verb verb)
+        {
+            if (verb == null)
+            {
+                return true;
+            }
+
+            Type type = verb.GetType();
+            if (VerbOverridesCanHitCache.TryGetValue(type, out bool overrides))
+            {
+                return overrides;
+            }
+
+            System.Reflection.MethodInfo method = type.GetMethod(
+                nameof(Verb.CanHitTargetFrom),
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                null,
+                new[] { typeof(IntVec3), typeof(LocalTargetInfo) },
+                null);
+            overrides = method == null || method.DeclaringType != typeof(Verb);
+            VerbOverridesCanHitCache[type] = overrides;
+            return overrides;
+        }
+
+        /// <summary>
+        /// Zero-allocation exact port of <see cref="Verb.CanHitTargetFrom(IntVec3, LocalTargetInfo)"/> for a
+        /// non-pawn turret verb targeting a map cell (used by CandidateStage.Breach/Features and AbilityCellStage).
+        /// Caller must ensure !IsMeleeAttack, EffectiveRange &gt; 1.42f, !mustCastOnOpenGround, and
+        /// !VerbOverridesCanHitTargetFrom(verb).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool CanHitVanillaTurretCell(IntVec3 turretPos, in CellRect turretRect, float rangeSq, float minRangeSq,
+            bool requireLos, IntVec3 targetCell)
+        {
+            int dx = targetCell.x - turretPos.x;
+            int dz = targetCell.z - turretPos.z;
+            int distSq = dx * dx + dz * dz;
+            if (distSq > rangeSq || distSq < minRangeSq)
+            {
+                return false;
+            }
+
+            if (!requireLos)
+            {
+                return true;
+            }
+
+            int ex = targetCell.x;
+            int ez = targetCell.z;
+            if ((uint)ex >= (uint)SizeX || (uint)ez >= (uint)SizeZ)
+            {
+                return false;
+            }
+
+            if (turretRect.minX == turretRect.maxX && turretRect.minZ == turretRect.maxZ)
+            {
+                int sx = turretRect.minX;
+                int sz = turretRect.minZ;
+                return (uint)sx < (uint)SizeX && (uint)sz < (uint)SizeZ
+                    && LineOfSightSkipFirstUnchecked(sx, sz, ex, ez);
+            }
+
+            for (int sz = turretRect.minZ; sz <= turretRect.maxZ; sz++)
+            {
+                if ((uint)sz >= (uint)SizeZ)
+                {
+                    continue;
+                }
+
+                for (int sx = turretRect.minX; sx <= turretRect.maxX; sx++)
+                {
+                    if ((uint)sx < (uint)SizeX && LineOfSightSkipFirstUnchecked(sx, sz, ex, ez))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Zero-allocation exact port of <see cref="Verb.CanHitTargetFrom(IntVec3, LocalTargetInfo)"/> for a
+        /// standard vanilla pawn ranged verb against a target (1x1 pawn/cell directly via MapGeometryMirror,
+        /// fast range rejection before falling back for multi-cell/building targets).
+        /// </summary>
+        public bool CanHitVanillaPawnTarget(Pawn caster, Verb verb, float effRangeSq, LocalTargetInfo target, bool apparelPrevents)
+        {
+            if (target.Thing != null && target.Thing == caster)
+            {
+                return verb.targetParams.canTargetSelf;
+            }
+
+            if (target.Pawn != null && target.Pawn.IsPsychologicallyInvisible() && caster.HostileTo(target.Pawn))
+            {
+                return false;
+            }
+
+            if (apparelPrevents)
+            {
+                return false;
+            }
+
+            if (target.HasThing && target.Thing.Map != map)
+            {
+                return false;
+            }
+
+            VerbProperties props = verb.verbProps;
+            IntVec3 root = caster.Position;
+            CellRect rect = target.HasThing ? target.Thing.OccupiedRect() : CellRect.SingleCell(target.Cell);
+            float minRange = props.EffectiveMinRange(target, caster);
+            float distSq = rect.ClosestDistSquaredTo(root);
+            if (distSq > effRangeSq || distSq < minRange * minRange)
+            {
+                return false;
+            }
+
+            if (!props.requireLineOfSight)
+            {
+                return true;
+            }
+
+            if (!target.HasThing || (target.Thing is Pawn && target.Thing.def.size.x == 1 && target.Thing.def.size.z == 1))
+            {
+                return TryFindVanillaPawnShootLine(root, target.Cell, target.HasThing, out _);
+            }
+
+            return verb.CanHitTargetFrom(root, target);
+        }
+
+        /// <summary>
+        /// ReachabilityVersion-stamped cache over <see cref="Reachability.CanReach(IntVec3, LocalTargetInfo, PathEndMode, TraverseParms)"/>
+        /// for standard ByPawn Deadly (no door bashing) checks, eliminating tens of thousands of repeated
+        /// TouchPathEndModeUtility / region BFS allocations per second on large maps.
+        /// </summary>
+        public bool FastCanReach(Pawn pawn, LocalTargetInfo target, PathEndMode peMode, TraverseParms parms)
+        {
+            if (pawn == null || !pawn.Spawned || pawn.Map != map)
+            {
+                return false;
+            }
+
+            IntVec3 start = pawn.Position;
+            if (ReachabilityImmediate.CanReachImmediate(start, target, map, peMode, pawn))
+            {
+                return true;
+            }
+
+            if (!target.IsValid || (target.HasThing && target.Thing.MapHeld != map)
+                || !start.InBounds(map) || !target.Cell.InBounds(map))
+            {
+                return false;
+            }
+
+            District startDistrict = null;
+            if (peMode == PathEndMode.OnCell || peMode == PathEndMode.Touch || peMode == PathEndMode.ClosestTouch)
+            {
+                startDistrict = RegionAndRoomQuery.DistirctAtFast(start, map);
+                if (startDistrict != null
+                    && parms.mode != TraverseMode.NoPassClosedDoorsOrWater
+                    && parms.mode != TraverseMode.PassAllDestroyableThingsNotWater)
+                {
+                    District sameDest = RegionAndRoomQuery.DistirctAtFast(target.Cell, map);
+                    if (sameDest != null && startDistrict == sameDest)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if (LiveCombatReplay.Enabled
+                || parms.mode != TraverseMode.ByPawn
+                || parms.maxDanger != Danger.Deadly
+                || parms.canBashDoors
+                || parms.canBashFences
+                || parms.alwaysUseAvoidGrid)
+            {
+                return map.reachability.CanReach(start, target, peMode, parms);
+            }
+
+            if (startDistrict == null)
+            {
+                startDistrict = RegionAndRoomQuery.DistirctAtFast(start, map);
+                if (startDistrict == null)
+                {
+                    return map.reachability.CanReach(start, target, peMode, parms);
+                }
+            }
+
+            int targetKey;
+            int targetExtra;
+            if (target.HasThing && target.Thing is Pawn)
+            {
+                District destDistrict = RegionAndRoomQuery.DistirctAtFast(target.Cell, map);
+                if (destDistrict == null)
+                {
+                    return map.reachability.CanReach(start, target, peMode, parms);
+                }
+
+                targetKey = destDistrict.ID << 1;
+                targetExtra = 0;
+            }
+            else
+            {
+                targetKey = ((target.Cell.z * SizeX + target.Cell.x) << 1) | 1;
+                targetExtra = target.HasThing ? target.Thing.thingIDNumber : 0;
+            }
+
+            int profileKey = ComputeReachProfileKey(pawn);
+            if (reachCacheVersion != ReachabilityVersion || reachCache.Count >= ReachCacheMaxEntries)
+            {
+                reachCache.Clear();
+                reachCacheVersion = ReachabilityVersion;
+            }
+
+            var key = new ReachKey(startDistrict.ID, targetKey, targetExtra, (byte)peMode, profileKey);
+            if (reachCache.TryGetValue(key, out bool cached))
+            {
+                return cached;
+            }
+
+            bool reachable = map.reachability.CanReach(start, target, peMode, parms);
+            reachCache[key] = reachable;
+            return reachable;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int ComputeReachProfileKey(Pawn pawn)
+        {
+            // Share cache entries across ordinary same-faction pawns with identical door-opening capabilities
+            // (matches Building_Door.PawnCanOpen); isolate unusual pawns by thingIDNumber.
+            if (pawn.HostFaction == null
+                && !pawn.InMentalState
+                && !pawn.FenceBlocked
+                && pawn.CanOpenDoors
+                && !pawn.CanOpenAnyDoor
+                && !Control.ShelteredWork.IsActive(pawn)
+                && (pawn.guest == null || !pawn.guest.Released)
+                && (pawn.roping == null || !pawn.roping.IsRopedByPawn))
+            {
+                int facId = pawn.Faction?.loadID ?? -1;
+                int flags = (pawn.RaceProps.canOpenFactionlessDoors ? 1 : 0)
+                    | (pawn.RaceProps.IsMechanoid ? 2 : 0)
+                    | (pawn.RaceProps.Humanlike ? 4 : 0);
+                return ((facId + 2) << 3) | flags;
+            }
+
+            return int.MinValue | (pawn.thingIDNumber & 0x7FFFFFFF);
+        }
+
+        private readonly struct ReachKey : IEquatable<ReachKey>
+        {
+            public readonly int StartDistrictId;
+            public readonly int TargetKey;
+            public readonly int TargetExtra;
+            public readonly int ProfileAndMode;
+
+            public ReachKey(int startDistrictId, int targetKey, int targetExtra, byte peMode, int profileKey)
+            {
+                StartDistrictId = startDistrictId;
+                TargetKey = targetKey;
+                TargetExtra = targetExtra;
+                ProfileAndMode = (profileKey * 31) ^ peMode;
+            }
+
+            public bool Equals(ReachKey other) =>
+                StartDistrictId == other.StartDistrictId
+                && TargetKey == other.TargetKey
+                && TargetExtra == other.TargetExtra
+                && ProfileAndMode == other.ProfileAndMode;
+
+            public override bool Equals(object obj) => obj is ReachKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = StartDistrictId * 397 ^ TargetKey;
+                    h = h * 397 ^ TargetExtra;
+                    return h * 397 ^ ProfileAndMode;
+                }
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

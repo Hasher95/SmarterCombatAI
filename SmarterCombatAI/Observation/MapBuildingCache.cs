@@ -18,8 +18,23 @@ namespace SmarterCombatAI.Observation
 
         private static readonly Dictionary<ThingDef, DefFlags> DefCache = new Dictionary<ThingDef, DefFlags>();
 
+        internal struct CachedStructureEntry
+        {
+            public Building Building;
+            public CompPower PowerComp;
+            public PowerRole PowerRole;
+            public bool Turret;
+            public bool Door;
+            public bool Wall;
+            public bool PossibleCover;
+            public bool PowerOrExplosive;
+            public bool HasExposedPowerRole;
+        }
+
         // Buildings cache (decoupled from haulable items and ground weapons).
         private static readonly List<Building> structures = new List<Building>(128);
+        private static readonly List<CachedStructureEntry> structureEntries = new List<CachedStructureEntry>(128);
+        private static readonly HashSet<Building> structureSet = new HashSet<Building>();
         private static readonly List<Building_OutfitStand> outfitStands = new List<Building_OutfitStand>(8);
         private static readonly List<Building_Turret> mannableTurrets = new List<Building_Turret>(16);
         private static readonly List<Building> explosiveOrBattery = new List<Building>(16);
@@ -57,6 +72,8 @@ namespace SmarterCombatAI.Observation
             cachedExplosiveMap = null;
             cachedWeaponMap = null;
             structures.Clear();
+            structureEntries.Clear();
+            structureSet.Clear();
             outfitStands.Clear();
             mannableTurrets.Clear();
             explosiveOrBattery.Clear();
@@ -66,6 +83,9 @@ namespace SmarterCombatAI.Observation
             hasBlockingEdifice = false;
             cachedBuildingCount = -1;
             cachedWeaponCount = -1;
+            PawnReader.ClearApparelStatCache();
+            GearOrders.ClearCache();
+            Targets.ClearStaticCache();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -120,6 +140,8 @@ namespace SmarterCombatAI.Observation
             cachedBuildingTick = tick;
             cachedBuildingCount = count;
             structures.Clear();
+            structureEntries.Clear();
+            structureSet.Clear();
             outfitStands.Clear();
             mannableTurrets.Clear();
             explosiveOrBattery.Clear();
@@ -141,7 +163,26 @@ namespace SmarterCombatAI.Observation
 
                 if (flags.StructureCandidate)
                 {
-                    structures.Add(building);
+                    CompPower powerComp = flags.HasPower ? building.GetComp<CompPower>() : null;
+                    PowerRole powerRole = powerComp != null ? PowerTargets.RoleOf(powerComp) : PowerRole.None;
+                    bool exposed = flags.IsExposed;
+                    if (exposed || powerRole == PowerRole.None)
+                    {
+                        structures.Add(building);
+                        structureSet.Add(building);
+                        structureEntries.Add(new CachedStructureEntry
+                        {
+                            Building = building,
+                            PowerComp = powerComp,
+                            PowerRole = powerRole,
+                            Turret = flags.Turret,
+                            Door = flags.Door && building is Building_Door,
+                            Wall = flags.Wall,
+                            PossibleCover = flags.PossibleCover,
+                            PowerOrExplosive = flags.PowerOrExplosive,
+                            HasExposedPowerRole = exposed && powerRole != PowerRole.None,
+                        });
+                    }
                 }
 
                 if (building is Building_OutfitStand stand)
@@ -260,6 +301,14 @@ namespace SmarterCombatAI.Observation
             return structures;
         }
 
+        internal static List<CachedStructureEntry> StructureEntries(Map map)
+        {
+            EnsureBuildingsFresh(map);
+            return structureEntries;
+        }
+
+        internal static bool IsCachedStructure(Building building) => structureSet.Contains(building);
+
         internal static List<Building_OutfitStand> OutfitStands(Map map)
         {
             EnsureBuildingsFresh(map);
@@ -311,6 +360,9 @@ namespace SmarterCombatAI.Observation
 
             bool turret = def.building != null && def.building.IsTurret;
             bool door = def.thingClass != null && typeof(Building_Door).IsAssignableFrom(def.thingClass);
+            bool wall = def.passability == Traversability.Impassable && def.IsEdifice() && !turret;
+            bool possibleCover = def.passability != Traversability.Impassable && def.fillPercent >= 0.2f;
+            bool isExposed = PowerTargets.IsExposed(def);
             bool battery = def.thingClass != null && typeof(Building_Battery).IsAssignableFrom(def.thingClass);
             bool blockingEdifice = def.IsEdifice() && (door || def.passability == Traversability.Impassable || def.IsFence);
             bool powerOrExplosive = false;
@@ -346,6 +398,13 @@ namespace SmarterCombatAI.Observation
             var flags = new DefFlags
             {
                 StructureCandidate = turret || door || powerOrExplosive || hasPower,
+                Turret = turret,
+                Door = door,
+                Wall = wall,
+                PossibleCover = possibleCover,
+                PowerOrExplosive = powerOrExplosive,
+                IsExposed = isExposed,
+                HasPower = hasPower,
                 BlockingEdifice = blockingEdifice,
                 MannableTurret = turret && mannable,
                 ExplosiveOrBattery = hasExplosive || battery,
@@ -360,6 +419,13 @@ namespace SmarterCombatAI.Observation
         private struct DefFlags
         {
             public bool StructureCandidate;
+            public bool Turret;
+            public bool Door;
+            public bool Wall;
+            public bool PossibleCover;
+            public bool PowerOrExplosive;
+            public bool IsExposed;
+            public bool HasPower;
             public bool BlockingEdifice;
             public bool MannableTurret;
             public bool ExplosiveOrBattery;

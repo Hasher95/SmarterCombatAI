@@ -265,11 +265,12 @@ namespace SmarterCombatAI.Observation
                     BreathableRetreat());
             }
 
+            Unity.Collections.NativeArray<byte>.ReadOnly avoidGrid = map.avoidGrid.Grid;
             for (int i = 0; i < picks.Count && i < frame.Candidates.Capacity; i++)
             {
                 IntVec3 cell = picks[i].Pool >= 0 ? pool[picks[i].Pool].Cell : me.Position;
                 int row = frame.Candidates.Add(cell);
-                CandidateValues values = Features(cell);
+                CandidateValues values = Features(cell, avoidGrid);
                 if (builder.UsesCombatExtended) CeDetector.Api.Candidate(me.Map, cell, ref values);
                 values.Generators = picks[i].Generators;
                 if (builder.Schema.Version >= 8 && PawnReader.InVacuum(map)) values.Vacuum = cell.GetVacuum(map);
@@ -485,15 +486,23 @@ namespace SmarterCombatAI.Observation
                 Verb verb = turret.AttackVerb;
                 float range = ce ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
                 float reachPlus2 = range + 2f;
+                VerbProperties props = verb.verbProps;
+                float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
+                bool fastVanilla = !ce && !props.IsMeleeAttack && range > 1.42f
+                    && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
                 turrets.Add(new TurretArc
                 {
                     Turret = turret,
                     Pos = turret.Position,
+                    Rect = turret.OccupiedRect(),
                     Relation = structure.Relation,
                     Verb = verb,
                     Range = range,
                     RangeSq = range * range,
+                    MinRangeSq = minRange * minRange,
                     ReachPlus2Sq = reachPlus2 * reachPlus2,
+                    RequireLos = props.requireLineOfSight,
+                    FastVanilla = fastVanilla,
                 });
             }
         }
@@ -501,6 +510,16 @@ namespace SmarterCombatAI.Observation
         // The turret's attack verb can hit the cell from the turret (Verb.CanHitTargetFrom).
         private bool InArc(TurretArc turret, IntVec3 cell)
         {
+            if (turret.FastVanilla)
+            {
+                MapGeometryMirror mirror = sight.Mirror;
+                if (mirror != null)
+                {
+                    return mirror.CanHitVanillaTurretCell(turret.Pos, in turret.Rect, turret.RangeSq,
+                        turret.MinRangeSq, turret.RequireLos, cell);
+                }
+            }
+
             int dx = cell.x - turret.Pos.x;
             int dz = cell.z - turret.Pos.z;
             if (dx * dx + dz * dz > turret.RangeSq)
@@ -1469,7 +1488,7 @@ namespace SmarterCombatAI.Observation
 
         // ---- The row's features (rwsim Generation::features).
 
-        private CandidateValues Features(IntVec3 cell)
+        private CandidateValues Features(IntVec3 cell, Unity.Collections.NativeArray<byte>.ReadOnly avoidGrid)
         {
             CandidateValues v = CandidateValues.Empty;
             v.Dx = cell.x - me.Position.x;
@@ -1690,9 +1709,9 @@ namespace SmarterCombatAI.Observation
                 v.Reserved = true;
             }
 
-            // Read via AvoidGrid.Grid (not the indexer) so RimWorld regenerates a dirty grid
-            // immediately after turrets or walls are spawned or destroyed.
-            v.AvoidWeight = map.avoidGrid.Grid[map.cellIndices.CellToIndex(cell)];
+            // Read via AvoidGrid.Grid (fetched once per decision so RimWorld regenerates a dirty grid
+            // immediately after turrets or walls are spawned or destroyed).
+            v.AvoidWeight = avoidGrid[map.cellIndices.CellToIndex(cell)];
             return v;
         }
 
@@ -1725,11 +1744,15 @@ namespace SmarterCombatAI.Observation
         {
             public Building_TurretGun Turret;
             public IntVec3 Pos;
+            public CellRect Rect;
             public StructureRelation Relation;
             public Verb Verb;
             public float Range;
             public float RangeSq;
+            public float MinRangeSq;
             public float ReachPlus2Sq;
+            public bool RequireLos;
+            public bool FastVanilla;
         }
     }
 }

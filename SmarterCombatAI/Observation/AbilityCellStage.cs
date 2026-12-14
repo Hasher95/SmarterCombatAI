@@ -75,6 +75,8 @@ namespace SmarterCombatAI.Observation
         private bool supportsGear;
         private bool combatExtended;
         private ArmorRatings gearBefore;
+        private PawnReader.PawnNaturalArmor gearNaturalArmor;
+        private bool hasGearNaturalArmor;
 
         public AbilityCellStage(SchemaBinding binding, SightCache sight)
         {
@@ -106,6 +108,7 @@ namespace SmarterCombatAI.Observation
             if (supportsGear)
             {
                 gearBefore = builder.MyArmor;
+                hasGearNaturalArmor = false;
                 cellGearCache.Clear();
             }
             sight.Sync(map, context.Tick);
@@ -135,7 +138,23 @@ namespace SmarterCombatAI.Observation
                 {
                     Verb verb = turret.AttackVerb;
                     float range = combatExtended ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
-                    turrets.Add(new TurretArc { Turret = turret, Relation = structure.Relation, Verb = verb, Range = range });
+                    VerbProperties props = verb.verbProps;
+                    float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
+                    bool fastVanilla = !combatExtended && !props.IsMeleeAttack && range > 1.42f
+                        && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
+                    turrets.Add(new TurretArc
+                    {
+                        Turret = turret,
+                        Pos = turret.Position,
+                        Rect = turret.OccupiedRect(),
+                        Relation = structure.Relation,
+                        Verb = verb,
+                        Range = range,
+                        RangeSq = range * range,
+                        MinRangeSq = minRange * minRange,
+                        RequireLos = props.requireLineOfSight,
+                        FastVanilla = fastVanilla,
+                    });
                 }
             }
 
@@ -682,6 +701,12 @@ namespace SmarterCombatAI.Observation
             scored.Clear();
             seenGearCells.Clear();
             apparelGearMemo.Clear();
+            if (!combatExtended && !hasGearNaturalArmor)
+            {
+                gearNaturalArmor = PawnReader.ReadNaturalArmor(me);
+                hasGearNaturalArmor = true;
+            }
+
             int order = 0;
             List<Thing> apparel = map.listerThings.ThingsInGroup(ThingRequestGroup.Apparel);
             for (int i = 0; i < apparel.Count; i++)
@@ -707,13 +732,13 @@ namespace SmarterCombatAI.Observation
                     var key = new ApparelUpgradeKey(first.def, first.Stuff, quality, hpBucket);
                     if (!apparelGearMemo.TryGetValue(key, out described))
                     {
-                        described = GearOrders.Describe(me, cell, combatExtended, gearBefore);
+                        described = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
                         apparelGearMemo[key] = described;
                     }
                 }
                 else
                 {
-                    described = GearOrders.Describe(me, cell, combatExtended, gearBefore);
+                    described = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
                 }
 
                 cellGearCache[cellIdx] = described;
@@ -741,7 +766,7 @@ namespace SmarterCombatAI.Observation
                     continue;
                 }
 
-                GearValues gear = GearOrders.Describe(me, stand.Position, combatExtended, gearBefore);
+                GearValues gear = GearOrders.Describe(me, stand.Position, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
                 cellGearCache[map.cellIndices.CellToIndex(stand.Position)] = gear;
                 scored.Add(new Scored
                 {
@@ -794,9 +819,20 @@ namespace SmarterCombatAI.Observation
             if (supportsGear)
             {
                 int cellIdx = map.cellIndices.CellToIndex(cell);
-                v.Gear = cellGearCache.TryGetValue(cellIdx, out GearValues cachedGear)
-                    ? cachedGear
-                    : GearOrders.Describe(me, cell, combatExtended, gearBefore);
+                if (cellGearCache.TryGetValue(cellIdx, out GearValues cachedGear))
+                {
+                    v.Gear = cachedGear;
+                }
+                else
+                {
+                    if (!combatExtended && !hasGearNaturalArmor)
+                    {
+                        gearNaturalArmor = PawnReader.ReadNaturalArmor(me);
+                        hasGearNaturalArmor = true;
+                    }
+
+                    v.Gear = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
+                }
             }
 
             v.TravelTicks = ctx.TravelTicks(cell);
@@ -849,16 +885,29 @@ namespace SmarterCombatAI.Observation
             }
 
             v.InSmoke = map.gasGrid.CalculateGasEffects && cell.AnyGas(map, GasType.BlindSmoke);
+            MapGeometryMirror mirror = sight.Mirror;
             foreach (TurretArc turret in turrets)
             {
-                if (cell.DistanceTo(turret.Turret.Position) > turret.Range)
+                bool inArc;
+                if (turret.FastVanilla && mirror != null)
                 {
-                    continue;
+                    inArc = mirror.CanHitVanillaTurretCell(turret.Pos, in turret.Rect, turret.RangeSq,
+                        turret.MinRangeSq, turret.RequireLos, cell);
+                }
+                else
+                {
+                    int dx = cell.x - turret.Pos.x;
+                    int dz = cell.z - turret.Pos.z;
+                    if (dx * dx + dz * dz > turret.RangeSq)
+                    {
+                        continue;
+                    }
+
+                    inArc = combatExtended
+                        ? CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Pos, cell)
+                        : turret.Verb.CanHitTargetFrom(turret.Pos, cell);
                 }
 
-                bool inArc = combatExtended
-                    ? CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Turret.Position, cell)
-                    : turret.Verb.CanHitTargetFrom(turret.Turret.Position, cell);
                 if (!inArc)
                 {
                     continue;
@@ -881,9 +930,15 @@ namespace SmarterCombatAI.Observation
         private struct TurretArc
         {
             public Building_TurretGun Turret;
+            public IntVec3 Pos;
+            public CellRect Rect;
             public StructureRelation Relation;
             public Verb Verb;
             public float Range;
+            public float RangeSq;
+            public float MinRangeSq;
+            public bool RequireLos;
+            public bool FastVanilla;
         }
 
         // A proposal ranked by Primary, then Secondary, low first; Order (the proposal's place in its

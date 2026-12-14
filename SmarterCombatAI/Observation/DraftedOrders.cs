@@ -85,7 +85,9 @@ namespace SmarterCombatAI.Observation
         /// it, the self tend setting for a pawn tending itself, and a patient not in an aggro mental
         /// state without Scaria.
         /// </summary>
-        public static bool FieldTendLegal(Pawn doctor, Pawn patient)
+        public static bool FieldTendLegal(Pawn doctor, Pawn patient) => FieldTendLegal(doctor, patient, null);
+
+        internal static bool FieldTendLegal(Pawn doctor, Pawn patient, DecisionContext ctx)
         {
             if (!FieldTendReady(doctor) || patient == null || !patient.Spawned || !ValidTendTarget(doctor, patient))
             {
@@ -97,7 +99,17 @@ namespace SmarterCombatAI.Observation
                 return true;
             }
 
-            if (!patient.health.HasHediffsNeedingTend() || !doctor.CanReach(patient, PathEndMode.ClosestTouch, Danger.Deadly))
+            if (!patient.health.HasHediffsNeedingTend())
+            {
+                return false;
+            }
+
+            bool reachable = (patient == doctor)
+                || (ctx != null && AttackMask.FloodTouches(ctx, patient))
+                || (MapGeometryMirror.For(doctor.Map)?.FastCanReach(doctor, patient, PathEndMode.ClosestTouch,
+                    TraverseParms.For(doctor, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? doctor.CanReach(patient, PathEndMode.ClosestTouch, Danger.Deadly));
+            if (!reachable)
             {
                 return false;
             }
@@ -156,7 +168,9 @@ namespace SmarterCombatAI.Observation
         /// living, burning pawn of the pawn's faction or hosted by it (or by its own host), that it can
         /// reach to touch.
         /// </summary>
-        public static bool BeatFireLegal(Pawn pawn, Pawn target)
+        public static bool BeatFireLegal(Pawn pawn, Pawn target) => BeatFireLegal(pawn, target, null);
+
+        internal static bool BeatFireLegal(Pawn pawn, Pawn target, DecisionContext ctx)
         {
             if (!BeatFireReady(pawn) || target == null || target == pawn || !target.Spawned || target.Dead || !target.IsBurning())
             {
@@ -170,7 +184,11 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            return pawn.CanReach(target, PathEndMode.Touch, Danger.Deadly) && target.GetAttachment(ThingDefOf.Fire) != null;
+            bool reachable = (ctx != null && AttackMask.FloodTouches(ctx, target))
+                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, target, PathEndMode.Touch,
+                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? pawn.CanReach(target, PathEndMode.Touch, Danger.Deadly));
+            return reachable && target.GetAttachment(ThingDefOf.Fire) != null;
         }
 
         // ---- carrying a downed teammate --------------------------------------------------------------
@@ -184,14 +202,20 @@ namespace SmarterCombatAI.Observation
         /// player's guest (JobDriver_CarryDownedPawn.CheckMakeTakeeGuest) is refused, as the simulator
         /// refuses it.
         /// </summary>
-        public static bool CarryTakeeLegal(Pawn carrier, Pawn takee)
+        public static bool CarryTakeeLegal(Pawn carrier, Pawn takee) => CarryTakeeLegal(carrier, takee, null);
+
+        internal static bool CarryTakeeLegal(Pawn carrier, Pawn takee, DecisionContext ctx)
         {
             if (!CarryReady(carrier) || takee == null || takee == carrier || !takee.Spawned || takee.Dead || !takee.Downed)
             {
                 return false;
             }
 
-            if (!carrier.CanReach(takee, PathEndMode.ClosestTouch, Danger.Deadly) || carrier.carryTracker.MaxStackSpaceEver(takee.def) <= 0)
+            bool reachable = (ctx != null && AttackMask.FloodTouches(ctx, takee))
+                || (MapGeometryMirror.For(carrier.Map)?.FastCanReach(carrier, takee, PathEndMode.ClosestTouch,
+                    TraverseParms.For(carrier, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? carrier.CanReach(takee, PathEndMode.ClosestTouch, Danger.Deadly));
+            if (!reachable || carrier.carryTracker.MaxStackSpaceEver(takee.def) <= 0)
             {
                 return false;
             }

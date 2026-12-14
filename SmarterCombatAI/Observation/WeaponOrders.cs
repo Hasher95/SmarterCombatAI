@@ -62,7 +62,9 @@ namespace SmarterCombatAI.Observation
         /// The Equip order on the weapon on the cell (rwsim equip_refusal): a spawned weapon with
         /// CompEquippable, then the option's checks where it lies.
         /// </summary>
-        public static bool PickupLegal(Pawn pawn, IntVec3 cell)
+        public static bool PickupLegal(Pawn pawn, IntVec3 cell) => PickupLegal(pawn, cell, null);
+
+        internal static bool PickupLegal(Pawn pawn, IntVec3 cell, DecisionContext ctx)
         {
             Thing weapon = WeaponDescriptions.WeaponAt(pawn.Map, cell);
             if (weapon == null || !PickupReady(pawn) || !weapon.Spawned || weapon.TryGetComp<CompEquippable>() == null)
@@ -70,7 +72,7 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            return EquipOptionLegal(pawn, weapon, weapon.Position, weapon.IsBurning());
+            return EquipOptionLegal(pawn, weapon, weapon.Position, weapon.IsBurning(), ctx);
         }
 
         /// <summary>
@@ -104,7 +106,7 @@ namespace SmarterCombatAI.Observation
         // the cell: violence, shooting for a ranged weapon, a path to touch it, Manipulation, no fire, the
         // quest lodger's rule, EquipmentUtility.CanEquip (biocode, no bond check), and no bonded weapon
         // already (whose option opens a dialog and equips nothing).
-        private static bool EquipOptionLegal(Pawn pawn, Thing weapon, IntVec3 cell, bool burning)
+        private static bool EquipOptionLegal(Pawn pawn, Thing weapon, IntVec3 cell, bool burning, DecisionContext ctx = null)
         {
             if (weapon.def.IsWeapon && pawn.WorkTagIsDisabled(WorkTags.Violent))
             {
@@ -116,8 +118,16 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            LocalTargetInfo target = weapon.Spawned ? new LocalTargetInfo(weapon) : new LocalTargetInfo(cell);
-            if (!pawn.CanReach(target, PathEndMode.ClosestTouch, Danger.Deadly) || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation))
+            bool reachable = (weapon.Spawned && ctx != null && ctx.TravelTicks(weapon.Position) >= 0);
+            if (!reachable)
+            {
+                LocalTargetInfo target = weapon.Spawned ? new LocalTargetInfo(weapon) : new LocalTargetInfo(cell);
+                reachable = MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, target, PathEndMode.ClosestTouch,
+                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
+                    ?? pawn.CanReach(target, PathEndMode.ClosestTouch, Danger.Deadly);
+            }
+
+            if (!reachable || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation))
             {
                 return false;
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using RimWorld;
+using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
 using SmarterCombatAI.Replay;
@@ -11,12 +12,8 @@ using Verse.AI;
 namespace SmarterCombatAI.Observation
 {
     /// <summary>
-    /// Schemas v4_gear (12) and v4_ce_gear (13)'s gear orders as Use ability rows (rwsim
-    /// env/usable.cpp gear_order_usables and describe_gear, ai/gear.cpp): the Wear order on apparel
-    /// lying on the map (FloatMenuOptionProvider_Wear) and the swap at a stocked outfit stand
-    /// (Building_OutfitStand.GetFloatMenuOptions, JobDriver_UseOutfitStand). Each order is the
-    /// player's own, taken as an ordered job; a pawn the brain drives counts as the player's own,
-    /// as with the weapon orders.
+    /// Equip loose apparel or swap gear at a stand using RimWorld's own jobs.
+    /// Previews and orders use the same checks for access to a stand.
     /// </summary>
     internal static class GearOrders
     {
@@ -30,7 +27,7 @@ namespace SmarterCombatAI.Observation
         private static readonly Func<Thing, Pawn, bool> PawnCanWieldWeapon =
             AccessTools.MethodDelegate<Func<Thing, Pawn, bool>>(AccessTools.Method(typeof(JobDriver_UseOutfitStand), "PawnCanWieldWeapon"));
 
-        // Building_OutfitStand.SetAllowHauling: the swap option turns the stand's hauling off first.
+        // Match the player's stand toggle only after RimWorld accepts the swap.
         private static readonly Action<Building_OutfitStand, bool> SetAllowHauling =
             AccessTools.MethodDelegate<Action<Building_OutfitStand, bool>>(AccessTools.Method(typeof(Building_OutfitStand), "SetAllowHauling"));
 
@@ -60,7 +57,6 @@ namespace SmarterCombatAI.Observation
 
         internal static void ClearCache() => EquipDelayCache.Clear();
 
-        /// <summary>Appends the Wear order when apparel lies spawned on the map, then the swap when a stand holds something.</summary>
         public static void Append(Pawn pawn, List<BrainUsable> output)
         {
             if (!UserReady(pawn))
@@ -74,10 +70,14 @@ namespace SmarterCombatAI.Observation
                 output.Add(BrainUsable.OfOrder(UsableKind.WearApparel));
             }
 
-            List<Building_OutfitStand> stands = MapBuildingCache.OutfitStands(map);
-            for (int i = 0; i < stands.Count; i++)
+            if (!HasOutfitTracker(pawn))
             {
-                if (Stocked(stands[i]))
+                return;
+            }
+
+            foreach (Building_OutfitStand stand in MapBuildingCache.OutfitStands(map))
+            {
+                if (CanSwapAtStand(pawn, stand))
                 {
                     output.Add(BrainUsable.OfOrder(UsableKind.UseOutfitStand));
                     return;
@@ -109,7 +109,7 @@ namespace SmarterCombatAI.Observation
 
         public static AbilityRowValues Row(Pawn pawn, UsableKind kind) => new AbilityRowValues
         {
-            Ready = UserReady(pawn),
+            Ready = UserReady(pawn) && (kind != UsableKind.UseOutfitStand || HasOutfitTracker(pawn)),
             TargetMode = TargetMode.Cell,
             IsWearApparel = kind == UsableKind.WearApparel,
             IsUseOutfitStand = kind == UsableKind.UseOutfitStand,
@@ -141,7 +141,20 @@ namespace SmarterCombatAI.Observation
             return map != null && cell.InBounds(map) ? cell.GetFirstThing<Building_OutfitStand>(map) : null;
         }
 
-        private static bool Stocked(Building_OutfitStand stand) => stand != null && stand.Spawned && stand.HeldItems.Count > 0;
+        // DoTransfer removes old apparel before it writes to forcedHandler. A missing
+        // tracker interrupts the transfer before the stand receives the removed items.
+        private static bool HasOutfitTracker(Pawn pawn) => pawn.outfits?.forcedHandler != null;
+
+        internal static bool CanSwapAtStand(Pawn pawn, Building_OutfitStand stand)
+        {
+            if (stand == null || !stand.Spawned || stand.HeldItems.Count == 0)
+            {
+                return false;
+            }
+
+            bool ownOrUnclaimed = stand.Faction == null || stand.Faction == pawn.Faction;
+            return RaidControlRules.AllowOutfitStandSwap(HasOutfitTracker(pawn), ownOrUnclaimed, stand.IsForbidden(pawn));
+        }
 
         /// <summary>
         /// The Wear order on the apparel lying on the cell (rwsim wear_refusal; FloatMenuOptionProvider_Wear's
@@ -189,7 +202,7 @@ namespace SmarterCombatAI.Observation
         internal static bool SwapLegal(Pawn pawn, IntVec3 cell, DecisionContext ctx)
         {
             Building_OutfitStand stand = StandAt(pawn.Map, cell);
-            if (stand == null || !UserReady(pawn) || !stand.Spawned)
+            if (!UserReady(pawn) || !CanSwapAtStand(pawn, stand))
             {
                 return false;
             }
@@ -198,12 +211,7 @@ namespace SmarterCombatAI.Observation
                 || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, stand, PathEndMode.InteractionCell,
                     TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
                     ?? pawn.CanReach(stand, PathEndMode.InteractionCell, Danger.Deadly));
-            if (!reachable || stand.HeldItems.Count == 0)
-            {
-                return false;
-            }
-
-            return pawn.CanReserve(stand);
+            return reachable && pawn.CanReserve(stand);
         }
 
         /// <summary>
@@ -231,8 +239,7 @@ namespace SmarterCombatAI.Observation
         }
 
         /// <summary>
-        /// The swap option's action: the stand's hauling off, then the UseOutfitStand job taken as an
-        /// order. Returns null and the job when the game took it, else why not.
+        /// Request the swap before changing hauling on a player-owned stand.
         /// </summary>
         public static string OrderSwap(Pawn pawn, IntVec3 cell, out Job job)
         {
@@ -243,11 +250,15 @@ namespace SmarterCombatAI.Observation
             }
 
             Building_OutfitStand stand = StandAt(pawn.Map, cell);
-            SetAllowHauling(stand, false);
             Job swap = JobMaker.MakeJob(JobDefOf.UseOutfitStand, stand);
             if (!pawn.jobs.TryTakeOrderedJob(swap, JobTag.Misc))
             {
                 return "the swap order was refused";
+            }
+
+            if (stand.Faction == Faction.OfPlayer)
+            {
+                SetAllowHauling(stand, false);
             }
 
             job = swap;
@@ -367,7 +378,7 @@ namespace SmarterCombatAI.Observation
             else
             {
                 Building_OutfitStand stand = StandAt(map, cell);
-                if (!Stocked(stand))
+                if (!CanSwapAtStand(pawn, stand))
                 {
                     return values;
                 }

@@ -94,6 +94,13 @@ namespace SmarterCombatAI.Brain.Control
 
         public static bool AllowManTurretInToil(bool isSiegeToil) => !isSiegeToil;
 
+        // Only explicit work orders override combat. Unassigned mechs have no work mode.
+        public static bool AllowMechWorkMode(string mode) =>
+            mode != "Recharge" && mode != "Escort" && mode != "SelfShutdown";
+
+        public static bool AllowOutfitStandSwap(bool hasOutfitTracker, bool ownOrUnclaimed, bool forbidden) =>
+            hasOutfitTracker && ownOrUnclaimed && !forbidden;
+
         public static CombatReason Evaluate(LocalEngagementSignals signals, int engagementMemoryTicks)
         {
             switch (signals.Mode)

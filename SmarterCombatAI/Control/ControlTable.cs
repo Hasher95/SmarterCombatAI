@@ -147,6 +147,12 @@ namespace SmarterCombatAI.Control
         {
             var control = new DutyControl();
             bool isPlayer = pawn.Faction != null && pawn.Faction.IsPlayer;
+            if (isPlayer && pawn.RaceProps.IsMechanoid
+                && !RaidControlRules.AllowMechWorkMode(pawn.GetMechWorkMode()?.defName))
+            {
+                return control;
+            }
+
             Lord lord = pawn.GetLord();
             if (lord == null)
             {

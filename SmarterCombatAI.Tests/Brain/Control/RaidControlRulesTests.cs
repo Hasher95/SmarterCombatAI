@@ -112,5 +112,25 @@ namespace SmarterCombatAI.Tests.Brain.Control
             guardPokedAtMidRange.SquadTargeted = true;
             Assert.Equal(CombatReason.None, RaidControlRules.Evaluate(guardPokedAtMidRange, Memory));
         }
+
+        [Fact]
+        public void MechWorkModeLeavesRechargeEscortAndShutdownWithRimWorld()
+        {
+            Assert.True(RaidControlRules.AllowMechWorkMode("Work"));
+            Assert.True(RaidControlRules.AllowMechWorkMode(null));
+            Assert.True(RaidControlRules.AllowMechWorkMode("CustomWork"));
+            Assert.False(RaidControlRules.AllowMechWorkMode("Recharge"));
+            Assert.False(RaidControlRules.AllowMechWorkMode("Escort"));
+            Assert.False(RaidControlRules.AllowMechWorkMode("SelfShutdown"));
+        }
+
+        [Fact]
+        public void OutfitStandSwapRequiresATrackerAndPermission()
+        {
+            Assert.True(RaidControlRules.AllowOutfitStandSwap(hasOutfitTracker: true, ownOrUnclaimed: true, forbidden: false));
+            Assert.False(RaidControlRules.AllowOutfitStandSwap(hasOutfitTracker: false, ownOrUnclaimed: true, forbidden: false));
+            Assert.False(RaidControlRules.AllowOutfitStandSwap(hasOutfitTracker: true, ownOrUnclaimed: false, forbidden: false));
+            Assert.False(RaidControlRules.AllowOutfitStandSwap(hasOutfitTracker: true, ownOrUnclaimed: true, forbidden: true));
+        }
     }
 }

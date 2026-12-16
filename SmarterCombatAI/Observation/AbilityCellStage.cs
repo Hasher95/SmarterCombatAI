@@ -755,7 +755,7 @@ namespace SmarterCombatAI.Observation
             for (int i = 0; i < stands.Count; i++)
             {
                 Building_OutfitStand stand = stands[i];
-                if (!stand.Spawned || stand.Destroyed || stand.HeldItems.Count == 0)
+                if (!GearOrders.CanSwapAtStand(me, stand))
                 {
                     continue;
                 }

@@ -15,7 +15,7 @@ namespace SmarterCombatAI.Control
     public static class BrainControl
     {
         /// <summary>The pawn's control state, or null when the brain never looked at it.</summary>
-        public static BrainPawnState StateOf(Pawn pawn) => CompBrainPawn.FastGet(pawn)?.StateIfAny;
+        public static BrainPawnState StateOf(Pawn pawn) => pawn?.GetComp<CompBrainPawn>()?.StateIfAny;
 
         /// <summary>Whether the brain drives the pawn now (the simulator's controller of a participant).</summary>
         public static bool IsControlled(Pawn pawn)

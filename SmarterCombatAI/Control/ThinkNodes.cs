@@ -7,16 +7,36 @@ using Verse.AI;
 namespace SmarterCombatAI.Control
 {
     /// <summary>
-    /// The hook (DESIGN.md "Hook"; rwsim ThinkNode_ConditionalExternallyControlled): the brain's
-    /// think tree sits at Humanlike_PostMentalState (Defs/ThinkTreeDefs/SCA_BrainControl.xml),
-    /// above queued jobs, drafted orders and Lord duties, and below downed, burning, the mental
-    /// states and the close melee reaction, which keep their precedence. It passes only for a pawn
-    /// the director drives, whose Lord toil and duty the control table still give to the brain,
-    /// and that runs no player order, current or queued: a player order always wins, and the
-    /// intent resumes after it.
+    /// RimWorld runs this node at Humanlike_PostMentalState. Emergency jobs take priority.
+    /// Current and queued player orders also take precedence over a combat decision.
     /// </summary>
     public sealed class ThinkNode_ConditionalBrainControlled : ThinkNode_Conditional
     {
+        private static readonly Dictionary<ThinkTreeDef, bool> HookedTrees = new();
+
+        // Race, life stage and mutant overrides can select different main trees.
+        // Leave the pawn to RimWorld if this tree has no way to issue our jobs.
+        internal static bool Supports(ThinkTreeDef tree)
+        {
+            if (tree?.thinkRoot == null)
+                return false;
+            if (HookedTrees.TryGetValue(tree, out bool supported))
+                return supported;
+
+            foreach (ThinkNode node in tree.thinkRoot.ThisAndChildrenRecursive)
+            {
+                if (node is ThinkNode_ConditionalBrainControlled ||
+                    node is ThinkNode_SubtreesByTag tag && tag.insertTag == "Humanlike_PostMentalState")
+                {
+                    supported = true;
+                    break;
+                }
+            }
+
+            HookedTrees[tree] = supported;
+            return supported;
+        }
+
         protected override bool Satisfied(Pawn pawn) => BrainDirector.DrivesNow(pawn);
     }
 

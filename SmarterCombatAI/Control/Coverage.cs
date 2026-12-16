@@ -27,7 +27,8 @@ namespace SmarterCombatAI.Control
         /// <summary>Humanlikes are tracked for coverage reporting. Mechs are restricted to combat races in rwsim.</summary>
         public static bool TrackedRace(ThingDef def)
         {
-            if (def?.race == null)
+            // Corpse definitions share the pawn's race properties.
+            if (def?.category != ThingCategory.Pawn || def.race == null)
             {
                 return false;
             }
@@ -73,7 +74,7 @@ namespace SmarterCombatAI.Control
                 return GapOf(pawn);
             }
 
-            BrainPawnState state = CompBrainPawn.FastGet(pawn)?.State;
+            BrainPawnState state = pawn?.GetComp<CompBrainPawn>()?.State;
             if (state == null)
             {
                 return GapOf(pawn);
@@ -144,11 +145,12 @@ namespace SmarterCombatAI.Control
             var text = new StringBuilder();
             text.AppendLine("Smarter Combat AI coverage report");
             text.AppendLine("Simulator pack: game " + known.Meta("game_version") + ", source hash " + known.Meta("source_hash"));
-            Section(text, "Humanlike races", DefDatabase<ThingDef>.AllDefs.Where(d => d.race != null && d.race.Humanlike).Select(d => d.defName),
+            var races = DefDatabase<ThingDef>.AllDefs.Where(d => d.category == ThingCategory.Pawn && d.race != null);
+            Section(text, "Humanlike races", races.Where(d => d.race.Humanlike).Select(d => d.defName),
                 n => Has(CoverageKind.Race, n));
-            Section(text, "Mechanoid races", DefDatabase<ThingDef>.AllDefs.Where(d => d.race?.IsMechanoid == true).Select(d => d.defName),
+            Section(text, "Mechanoid races", races.Where(d => d.race.IsMechanoid).Select(d => d.defName),
                 n => Has(CoverageKind.Race, n));
-            Section(text, "Manhunter / animal races", DefDatabase<ThingDef>.AllDefs.Where(d => d.race?.Animal == true).Select(d => d.defName),
+            Section(text, "Manhunter / animal races", races.Where(d => d.race.Animal).Select(d => d.defName),
                 n => Has(CoverageKind.ManhunterRace, n));
             text.AppendLine("Gear, genes and health effects contribute through live stats. Unknown abilities are skipped.");
 

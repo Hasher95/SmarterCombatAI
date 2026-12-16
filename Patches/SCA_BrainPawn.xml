@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <!-- Patches run before inheritance. Some custom races declare no components of their own. -->
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/*[race/intelligence="Humanlike" and not(comps)]</xpath>
+    <value><comps /></value>
+    <success>Always</success>
+  </Operation>
+
+  <!-- Children inherit the component unless they replace the entire list. -->
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/*[
+      @Name="BaseMechanoid" or
+      (race/intelligence="Humanlike" and not(@ParentName=/Defs/*[race/intelligence="Humanlike"]/@Name)) or
+      ((comps/@Inherit="False" or comps/@Inherit="false") and
+        (@ParentName="BaseMechanoid" or @ParentName=/Defs/*[race/intelligence="Humanlike"]/@Name))
+    ]/comps[not(li[@Class="SmarterCombatAI.Control.CompProperties_BrainPawn"])]</xpath>
+    <value>
+      <li Class="SmarterCombatAI.Control.CompProperties_BrainPawn" />
+    </value>
+  </Operation>
+
+  <!-- Tabs and components can be inherited independently. Let RimWorld resolve the tab instance. -->
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/*[not(inspectorTabs) and (
+      @Name="BaseMechanoid" or
+      (race/intelligence="Humanlike" and not(@ParentName=/Defs/*[race/intelligence="Humanlike"]/@Name))
+    )]</xpath>
+    <value><inspectorTabs /></value>
+    <success>Always</success>
+  </Operation>
+
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/*[
+      @Name="BaseMechanoid" or
+      (race/intelligence="Humanlike" and not(@ParentName=/Defs/*[race/intelligence="Humanlike"]/@Name)) or
+      ((inspectorTabs/@Inherit="False" or inspectorTabs/@Inherit="false") and
+        (@ParentName="BaseMechanoid" or @ParentName=/Defs/*[race/intelligence="Humanlike"]/@Name))
+    ]/inspectorTabs[not(li="SmarterCombatAI.Interface.ITab_Pawn_SCA")]</xpath>
+    <value>
+      <li>SmarterCombatAI.Interface.ITab_Pawn_SCA</li>
+    </value>
+  </Operation>
+</Patch>

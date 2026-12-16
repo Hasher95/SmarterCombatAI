@@ -17,9 +17,15 @@ RimWorld assigns the raid’s goal. Smarter Combat AI chooses what each eligible
 
 **Combat brain** and **Mechs** enable automatic control of supported combat mechs across factions. Draft a colony mech or colonist to take over.
 
-**Colonists** and **Colonist auto equip** are both off by default. Enabling **Colonists** lets colonists selected in Tactics leave work or wake up when a threat appears. Enable **Colonist auto equip** separately to let them swap weapons, apparel or outfit stands during combat.
+**Colonists** and **Colonist auto equip** are both off by default. Enable **Colonists**, then use the **Combat brain** button on a selected pawn or the checkbox in **Tactics**. That colonist can leave work or wake up when a threat appears. Enable **Colonist auto equip** separately to let them swap weapons, apparel or outfit stands during combat.
 
 [Sheltered work](../SmarterCombatAI/Control/ShelteredWork.cs) only applies while the Combat brain controls an undrafted colonist. When the brain holds position inside a sealed shelter, RimWorld can assign everyday jobs. The colonist can use interior doors but avoids closed doors leading to hostile areas. Manual orders take priority. Drafting the colonist or turning off their Combat brain removes the door restrictions.
+
+### How a pawn gets a job
+
+The [pawn component](../SmarterCombatAI/Control/CompBrainPawn.cs) stores the opt-in flag and current combat state. Only the flag is saved. [BrainDirector](../SmarterCombatAI/Control/BrainDirector.cs) schedules decisions. RimWorld calls [JobGiver_BrainIntent](../SmarterCombatAI/Control/ThinkNodes.cs) to turn the current decision into a job.
+
+[XML patches](../Patches) register the component and the Tactics tab, then add the [combat subtree](../Defs/ThinkTreeDefs/SCA_BrainControl.xml) to the mech tree. Humans use RimWorld’s `Humanlike_PostMentalState` insertion point. If a mod replaces the main tree for `Human` or `CreepJoiner` and omits that insertion point, the patch can place the combat subtree immediately before drafted work in a top-level priority list. Earlier jobs keep their priority. Undrafted colonists still use RimWorld’s emergency jobs to flee danger and find oxygen. If the pawn’s active tree has no combat hook, RimWorld keeps control and **Tactics** explains why.
 
 ### Modded equipment
 

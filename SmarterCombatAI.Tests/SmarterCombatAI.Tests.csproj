@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\Patches\*.xml" Link="Data\Patches\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Test data: the simulator's published schemas (published observation schemas). -->
     <None Include="Data\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

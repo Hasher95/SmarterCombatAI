@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Settings;
@@ -125,73 +124,16 @@ namespace SmarterCombatAI.Control
     /// </summary>
     public sealed class CompBrainPawn : ThingComp
     {
-        private static readonly Dictionary<int, CompBrainPawn> Registry = new Dictionary<int, CompBrainPawn>(256);
-
         /// <summary>A player colonist's opt-in toggle: the brain may drive it only when this and the colonist seat are on.</summary>
         public bool OptIn;
 
         private BrainPawnState state;
 
         /// <summary>The pawn's control state, made on first use.</summary>
-        public BrainPawnState State => state ?? (state = new BrainPawnState((Pawn)parent));
+        public BrainPawnState State => state ??= new BrainPawnState((Pawn)parent);
 
         /// <summary>The control state if it was ever made, else null.</summary>
         public BrainPawnState StateIfAny => state;
-
-        internal static void ResetRegistry() => Registry.Clear();
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static CompBrainPawn FastGet(Pawn pawn)
-        {
-            if (pawn == null)
-            {
-                return null;
-            }
-
-            if (Registry.TryGetValue(pawn.thingIDNumber, out CompBrainPawn comp) && ReferenceEquals(comp.parent, pawn))
-            {
-                return comp;
-            }
-
-            comp = pawn.GetComp<CompBrainPawn>();
-            if (comp != null && pawn.Spawned)
-            {
-                Registry[pawn.thingIDNumber] = comp;
-            }
-
-            return comp;
-        }
-
-        public override void PostSpawnSetup(bool respawningAfterLoad)
-        {
-            base.PostSpawnSetup(respawningAfterLoad);
-            if (parent is Pawn pawn)
-            {
-                Registry[pawn.thingIDNumber] = this;
-            }
-        }
-
-        public override void PostDeSpawn(Map map, DestroyMode mode = DestroyMode.Vanish)
-        {
-            base.PostDeSpawn(map, mode);
-            Unregister();
-        }
-
-        public override void PostDestroy(DestroyMode mode, Map previousMap)
-        {
-            base.PostDestroy(mode, previousMap);
-            Unregister();
-        }
-
-        private void Unregister()
-        {
-            if (parent is Pawn pawn
-                && Registry.TryGetValue(pawn.thingIDNumber, out CompBrainPawn existing)
-                && ReferenceEquals(existing, this))
-            {
-                Registry.Remove(pawn.thingIDNumber);
-            }
-        }
 
         public override void PostExposeData()
         {

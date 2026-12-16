@@ -21,12 +21,7 @@ namespace SmarterCombatAI.Control
         }
     }
 
-    /// <summary>
-    /// Idle waits without starting an attack (DESIGN.md "Idle semantics"; rwsim JobDriver_Wait):
-    /// JobDriver_Wait.CheckForAutoAttack can start melee even in a non-combat wait and fires from
-    /// a combat wait, so a pawn under an Idle intent skips it. Every other wait, a brain pawn's
-    /// included, auto-attacks as the game's does.
-    /// </summary>
+    // Idle is a deliberate decision to hold fire. Leave ordinary waits alone.
     [HarmonyPatch(typeof(JobDriver_Wait), "CheckForAutoAttack")]
     internal static class Patch_JobDriverWait_CheckForAutoAttack
     {
@@ -34,39 +29,12 @@ namespace SmarterCombatAI.Control
             !(__instance.job.jobGiver is JobGiver_BrainIntent && BrainDirector.HoldsIdle(__instance.pawn));
     }
 
-    /// <summary>
-    /// Undrafted colonists controlled by SCA behave as drafted combatants during combat (just like
-    /// rwsim's drafted colonists): suppress RimWorld's undrafted HumanlikeConstant subtree so
-    /// JobGiver_ConfigurableHostilityResponse (FleeAndCower / vanilla AttackStatic),
-    /// FleePotentialExplosion, and FindOxygen never preempt the combat brain without altering the
-    /// player's saved hostilityResponse stance.
-    /// </summary>
-    [HarmonyPatch(typeof(ThinkNode_ConditionalCanDoConstantThinkTreeJobNow), "Satisfied")]
-    internal static class Patch_CanDoConstantThinkTreeJobNow
-    {
-        private static void Postfix(Pawn pawn, ref bool __result)
-        {
-            if (__result && BrainDirector.SuppressesConstantThinkTree(pawn))
-            {
-                __result = false;
-            }
-        }
-    }
-
-    /// <summary>Direct guard on JobGiver_ConfigurableHostilityResponse in case another tree invokes it.</summary>
+    // Leave emergency jobs (fleeing danger, finding oxygen) to the constant think tree.
     [HarmonyPatch(typeof(JobGiver_ConfigurableHostilityResponse), "TryGiveJob")]
     internal static class Patch_ConfigurableHostilityResponse
     {
-        private static bool Prefix(Pawn pawn, ref Job __result)
-        {
-            if (BrainDirector.SuppressesConstantThinkTree(pawn))
-            {
-                __result = null;
-                return false;
-            }
-
-            return true;
-        }
+        private static bool Prefix(Pawn pawn) =>
+            pawn.Drafted || pawn.Faction?.IsPlayer != true || !BrainDirector.DrivesNow(pawn);
     }
 
     [HarmonyPatch(typeof(Pawn_DraftController), nameof(Pawn_DraftController.Drafted), MethodType.Setter)]

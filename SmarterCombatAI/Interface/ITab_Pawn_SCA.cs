@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Control;
 using UnityEngine;
@@ -6,32 +5,6 @@ using Verse;
 
 namespace SmarterCombatAI.Interface
 {
-    [StaticConstructorOnStartup]
-    internal static class PawnInspectTabs
-    {
-        static PawnInspectTabs()
-        {
-            InspectTabBase tab = InspectTabManager.GetSharedInstance(typeof(ITab_Pawn_SCA));
-            foreach (ThingDef def in DefDatabase<ThingDef>.AllDefsListForReading)
-            {
-                if (!Coverage.TrackedRace(def))
-                {
-                    continue;
-                }
-
-                if (def.inspectorTabsResolved == null)
-                {
-                    def.inspectorTabsResolved = new List<InspectTabBase>();
-                }
-
-                if (!def.inspectorTabsResolved.Contains(tab))
-                {
-                    def.inspectorTabsResolved.Add(tab);
-                }
-            }
-        }
-    }
-
     /// <summary>The pinned window takes the tab's place until the player unpins it.</summary>
     public sealed class ITab_Pawn_SCA : ITab
     {

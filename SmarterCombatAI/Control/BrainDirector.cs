@@ -101,7 +101,6 @@ namespace SmarterCombatAI.Control
             MapGeometryMirror.ResetStaticCache();
             MapBuildingCache.InvalidateAll();
             ShelteredWork.ResetStaticCache();
-            CompBrainPawn.ResetRegistry();
             uncoveredScanVersion++;
             tierVersion++;
         }
@@ -160,22 +159,6 @@ namespace SmarterCombatAI.Control
 
             BrainPawnState state = BrainControl.StateOf(pawn);
             return state != null && state.Controlled && state.Intent.Kind == IntentKind.Idle;
-        }
-
-        /// <summary>
-        /// Whether RimWorld's undrafted constant think tree (HostilityResponse FleeAndCower/Attack,
-        /// FleePotentialExplosion, FindOxygen, caravan join) should be suppressed for this pawn so
-        /// an undrafted colony pawn controlled by SCA behaves like a drafted combatant without
-        /// mutating the player's saved hostility response stance.
-        /// </summary>
-        public static bool SuppressesConstantThinkTree(Pawn pawn)
-        {
-            if (ControlledCount == 0 || pawn == null || pawn.Drafted)
-            {
-                return false;
-            }
-
-            return pawn.Faction?.IsPlayer == true && DrivesNow(pawn);
         }
 
         /// <summary>
@@ -524,7 +507,7 @@ namespace SmarterCombatAI.Control
 
         private void Refresh(Pawn pawn, BrainSettings settings, int tick)
         {
-            CompBrainPawn comp = CompBrainPawn.FastGet(pawn);
+            CompBrainPawn comp = pawn?.GetComp<CompBrainPawn>();
             if (comp == null)
             {
                 return;
@@ -574,6 +557,13 @@ namespace SmarterCombatAI.Control
             if (dormant != null && !dormant.Awake)
             {
                 reason = "it is dormant";
+                state.CombatReason = CombatReason.None;
+                return false;
+            }
+
+            if (!ThinkNode_ConditionalBrainControlled.Supports(pawn.thinker?.MainThinkTree))
+            {
+                reason = "its job tree has no combat hook";
                 state.CombatReason = CombatReason.None;
                 return false;
             }

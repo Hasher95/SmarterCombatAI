@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <!-- Mods can replace the main tree of either supported humanlike race. Keep
+       their emergency jobs first and leave other races' own trees alone. -->
+  <Operation Class="PatchOperationInsert">
+    <xpath>Defs/ThinkTreeDef[
+      not(.//insertTag="Humanlike_PostMentalState" or .//treeDef="SCA_BrainControl")
+      and defName=/Defs/*[defName="Human" or defName="CreepJoiner"]/race/thinkTreeMain
+    ]/thinkRoot[@Class="ThinkNode_Priority"]/subNodes/li[@Class="ThinkNode_ConditionalDrafted"][1]</xpath>
+    <value>
+      <li Class="ThinkNode_Subtree">
+        <treeDef>SCA_BrainControl</treeDef>
+      </li>
+    </value>
+    <success>Always</success>
+  </Operation>
+</Patch>

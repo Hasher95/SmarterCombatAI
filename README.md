@@ -108,19 +108,19 @@ The actor uses **cross-attention** to relate each destination to the battlefield
 
 ### Bundled models
 
-| Model specification | [Vanilla Gear v6.6](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](Models/brain_ce_v4/model.json) |
+| Model specification | [Vanilla Gear v6.9](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](Models/brain_ce_v4/model.json) |
 | --- | ---: | ---: |
 | Input schema | [`v4_gear` v12](Models/brain_vanilla_v4/schema.json) | [`v4_ce_gear` v13](Models/brain_ce_v4/schema.json) |
 | Input features per decision | 7,417 | 8,019 |
 | Action mask entries | 893 | 973 |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Win predictor parameters | 510,406 | 516,806 |
-| Win rate vs the standard AI for each ruleset | **71.4%** (700/980) | **64.2%** (398/620) |
-| Head-to-head vs Workshop v6.2 | **59.6%** (334/560) | **49.0%** (196/400) |
-| Held-out Unseen-1000 vs RimWorld AI | **73.9%** (543/735) | **69.0%** (321/465) |
-| Win predictor holdout AUC / ECE | **0.8534** / **0.0313** | **0.8302** / **0.0282** |
+| Win rate vs the standard AI for each ruleset | **73.5%** (720/980) | **64.2%** (398/620) |
+| C# actions matching the trainer | 320/320 | 280/280 |
+| Held-out seeds vs RimWorld AI | **76.2%** (560/735) | **69.0%** (321/465) |
+| Win predictor holdout AUC / ECE | **0.8409** / **0.0310** | **0.8302** / **0.0282** |
 
-Full per-scenario win rates, head-to-head series against previous releases, win-predictor breakdowns and parity checks are published in [docs/benchmarks.md](docs/benchmarks.md).
+These are simulated fights on Unshackled. Each model plays both sides against the standard AI where the scenario allows it. See the [scenario results and test conditions](docs/benchmarks.md) for the breakdown.
 
 Combat Extended adds ammunition, reload and suppression information. Its actor has four attack modes per target (aimed shot, snapshot, suppressive fire and melee) compared with two in vanilla (primary and melee). Across 40 target slots, that accounts for the 80 extra [action mask entries](docs/actions.md#read-the-action-mask).
 
@@ -134,7 +134,7 @@ The combat AI was built from scratch for RimWorld and trained in this standalone
 
 Earlier models learned multi-step tasks such as changing equipment through **behavior cloning**. Current releases continue training through **pure reinforcement learning** in simulated battles against a Hall of Fame of earlier champions and RimWorld's native AI. Rewards account for the outcome, allied casualties and role-specific goals such as protecting a base.
 
-The C++ trainer uses MLX with KL-matched [Simple Policy Optimization (SPO)](docs/model.md#how-the-actors-learned) and a 51-bin distributional critic (HL-Gauss) during training, followed by late-cosine weight souping. A separate training step fits the calibrated win predictor to 4,096 simulated battle outcomes.
+The C++ trainer uses MLX with KL-matched [Simple Policy Optimization (SPO)](docs/model.md#how-the-actors-learned) and a 51-bin distributional critic (HL-Gauss) during training, then combines compatible checkpoints into one set of weights. A separate training step fits the calibrated win predictor to 4,096 simulated battle outcomes.
 
 ## Raid benchmarks
 
@@ -142,25 +142,27 @@ The AI runs on the **CPU**. Background workers help evaluate movement options du
 
 | Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Small, 600 points | Off | 7 | 0.44 ms | 0.20 ms | 0.56 ms |
-| Small, 600 points | On | 7 | 0.59 ms | 0.24 ms | 1.36 ms |
-| Large, 2 × 9,000 points | Off | 215 | 3.36 ms | 2.39 ms | 7.00 ms |
-| Large, 2 × 9,000 points | On | 210 | 6.06 ms | 5.25 ms | 10.35 ms |
+| Small, 600 points | Off | 7 | 0.30 ms | 0.18 ms | 0.52 ms |
+| Small, 600 points | On | 7 | 1.33 ms | 0.86 ms | 3.82 ms |
+| Large, 2 × 9,000 points | Off | 215 or 217 | 6.59 ms | 6.00 ms | 12.12 ms |
+| Large, 2 × 9,000 points | On | 212 or 214 | 7.38 ms | 6.98 ms | 12.15 ms |
 
-Each row shows one run of the release build in RimWorld 1.7 with Vanilla Gear v6.6 on an Intel Core i7-11700K with 32 GB of RAM. Each run used a fresh, flat 250 × 250 map with three colonists and measured 600 simulation ticks after 120 warmup ticks. Timings exclude setup and rendering. The same raid points can produce different groups.
+Each row combines two RimWorld 1.7 runs with Vanilla Gear v6.9 on an Intel Core i7-11700K and 32 GB of RAM. After 120 warmup ticks, each run measured 600 full simulation ticks without rendering. The same raid points can produce different groups.
 
-With 210 raiders and the brain on, 95% of ticks took 10.35 ms or less. Average tick times in [two large-raid runs](docs/benchmarks.md#live-raid-tests-with-vanilla-gear-v66) ranged from 6.06 to 11.86 ms per tick.
+With the brain on, average tick times varied from 5.49 to 9.26 ms across the two large raids. See [all eight runs](docs/benchmarks.md#live-raid-tests-with-vanilla-gear-v69) for the raider counts, decisions and slowest ticks.
 
 ### Combat Extended
 
-With CE Gear v6.0, two simultaneous 9,000-point raids spawned 214 raiders. Reusing armor measurements brought the average tick time down from **23.91 ms to 10.67 ms**. Both runs processed 1,200 decisions over 600 measured ticks.
+These runs used CE Gear v6.5 with [Combat Extended for RimWorld 1.7](https://github.com/CombatExtended-Continued/CombatExtended/tree/6903f44584c671de0e7c82fe2e06ea434471c9cf). Each row covers one 600-tick run using the same PC, map setup and warmup as the vanilla tests.
 
-| Combat Extended build | Average | Median | 95th percentile |
-| --- | ---: | ---: | ---: |
-| [Before the change](https://github.com/Pernasua/SmarterCombatAI/commit/1aeb916eb8ecd0ee0b6daddadc610176fc9a0a6a) | 23.91 ms | 23.15 ms | 37.24 ms |
-| With [cached armor and pawn stats](docs/observation.md#combat-extended-armor) | 10.67 ms | 9.96 ms | 16.92 ms |
+| Raid size | Combat brain | Raiders | Average | Median | 95th percentile |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Small, 600 points | Off | 7 | 0.45 ms | 0.28 ms | 0.83 ms |
+| Small, 600 points | On | 7 | 0.83 ms | 0.41 ms | 1.81 ms |
+| Large, 2 × 9,000 points | Off | 216 | 6.78 ms | 5.42 ms | 15.18 ms |
+| Large, 2 × 9,000 points | On | 218 | 11.77 ms | 11.58 ms | 19.56 ms |
 
-Both runs used [Combat Extended for RimWorld 1.7](https://github.com/CombatExtended-Continued/CombatExtended/tree/6903f44584c671de0e7c82fe2e06ea434471c9cf) on the same PC and flat map setup described above. Each run used the same raid seed and 120 warmup ticks. These raids spawned melee attackers. Raids with ranged attackers can have different costs.
+In the 218-raider fight, the average stayed under the normal-speed budget, but the slowest 5% of ticks took over 19 ms. [Full CE results](docs/benchmarks.md#live-raid-tests-with-combat-extended-gear-v65)
 
 ## Compatibility with other mods
 

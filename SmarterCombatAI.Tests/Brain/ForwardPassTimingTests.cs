@@ -22,12 +22,6 @@ namespace SmarterCombatAI.Tests.Brain
     [Collection(ForwardPassTimingCollection.Name)]
     public sealed class ForwardPassTimingTests
     {
-        private const string V5Breakthrough = ActorParityTests.V5Breakthrough;
-        private const string Grandmaster = ActorParityTests.Grandmaster;
-        private const string ChampionPolished = ActorParityTests.ChampionPolished;
-        private const string Champion = ActorParityTests.Champion;
-        private const string Turbo = ActorParityTests.Turbo;
-
         private readonly ITestOutputHelper log;
 
         public ForwardPassTimingTests(ITestOutputHelper log)
@@ -36,18 +30,12 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData(V5Breakthrough)]
-        [InlineData(Grandmaster)]
-        [InlineData(ChampionPolished)]
-        [InlineData(Champion)]
-        [InlineData(Turbo)]
-        [InlineData("brain_vanilla_v4")]
-        [InlineData("brain_ce_v4")]
+        [InlineData(ModelStore.Vanilla)]
+        [InlineData(ModelStore.CombatExtended)]
         public void TimesEachForwardPass(string name)
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(name));
-            if (!ModelStore.TryGetFixture(name, out string fixturePath)) { return; }
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(name);
+            ParityFixture fixture = ParityFixture.Load(model);
             var inference = new ActorInference(model);
             foreach (FixtureDecision d in fixture.Decisions.Take(30))
             {

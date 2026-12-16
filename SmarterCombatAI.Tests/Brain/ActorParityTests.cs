@@ -9,19 +9,22 @@ using Xunit.Abstractions;
 
 namespace SmarterCombatAI.Tests.Brain
 {
-    /// <summary>
-    /// The C# forward pass against the trainer's own (optional external trainer parity fixtures in float32) on every recorded decision of each packaged model.
-    /// </summary>
+    /// <summary>Compare the C# actor with the trainer on the same recorded decisions.</summary>
     public sealed class ActorParityTests
     {
-        public const string V5Breakthrough = "v5-4v4-breakthrough-train_v2";
-        public const string Grandmaster = "v4-grandmaster-20261204-0915-gm_ppo";
-        public const string ChampionPolished = "v4-vanilla-polish-v2-20261203-1044-polish_ppo";
-        public const string Champion = "v4-vanilla-champion-20261202-2250-full_suite";
-        public const string Turbo = "v2-turbo-20261201-2226-full_suite";
+        public static TheoryData<string> ParityModels
+        {
+            get
+            {
+                var models = new TheoryData<string> { ModelStore.Vanilla, ModelStore.CombatExtended };
+                string extra = Environment.GetEnvironmentVariable("SCA_PARITY_EXTRA_MODEL");
+                if (!string.IsNullOrEmpty(extra) && extra != ModelStore.Vanilla && extra != ModelStore.CombatExtended)
+                    models.Add(extra);
+                return models;
+            }
+        }
 
-        // The largest difference allowed per logit: |c# - trainer| <= Tolerance * (1 + |trainer|). The pass sums
-        // its matrix products in another order than MLX's BLAS; the worst seen is 1.8e-5 (the move head).
+        // C# and the trainer sum matrix products in different orders. Scale the tolerance by 1 + |logit|.
         private const double Tolerance = 1e-4;
 
         private readonly ITestOutputHelper log;
@@ -32,18 +35,11 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData(V5Breakthrough)]
-        [InlineData(Grandmaster)]
-        [InlineData(ChampionPolished)]
-        [InlineData(Champion)]
-        [InlineData(Turbo)]
-        [InlineData("brain_vanilla_v4")]
-        [InlineData("brain_ce_v4")]
+        [MemberData(nameof(ParityModels))]
         public void MatchesTheTrainerOnEveryRecordedDecision(string name)
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(name));
-            if (!ModelStore.TryGetFixture(name, out string fixturePath)) { return; }
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(name);
+            ParityFixture fixture = ParityFixture.Load(model);
             var inference = new ActorInference(model);
             var heads = new[] { "kind", "move", "attack", "ability", "target1", "target2", "target2 (random pair)" };
             var worst = new double[heads.Length];
@@ -104,21 +100,15 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData(V5Breakthrough)]
-        [InlineData(Grandmaster)]
-        [InlineData(ChampionPolished)]
-        [InlineData(Champion)]
-        [InlineData(Turbo)]
-        [InlineData("brain_vanilla_v4")]
-        [InlineData("brain_ce_v4")]
+        [InlineData(ModelStore.Vanilla)]
+        [InlineData(ModelStore.CombatExtended)]
         public void ReportsWhereTheTrainersBf16EvaluationActsOtherwise(string name)
         {
             // rw_eval --greedy --bf16 computes the same network in BF16 on the Metal GPU; sca_parity recorded its
             // greedy action next to the float32 one. The C# pass is float32: where they differ, this is the
             // float32 log-probability margin of the float32 choice over the BF16 one in the first head they part.
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(name));
-            if (!ModelStore.TryGetFixture(name, out string fixturePath)) { return; }
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(name);
+            ParityFixture fixture = ParityFixture.Load(model);
             var inference = new ActorInference(model);
             var margins = new List<string>();
             int gpuSame = 0, cpuSame = 0, gpuCpuSame = 0;
@@ -147,12 +137,13 @@ namespace SmarterCombatAI.Tests.Brain
             Assert.True(gpuSame >= n * 0.9, "BF16 and float32 part on more than a tenth of the decisions");
         }
 
-        [Fact]
-        public void SamplesOnlyLegalActionsAndRepeatsWithItsSeed()
+        [Theory]
+        [InlineData(ModelStore.Vanilla)]
+        [InlineData(ModelStore.CombatExtended)]
+        public void SamplesOnlyLegalActionsAndRepeatsWithItsSeed(string name)
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(Champion));
-            if (!ModelStore.TryGetFixture(Champion, out string fixturePath)) { return; }
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(name);
+            ParityFixture fixture = ParityFixture.Load(model);
             var inference = new ActorInference(model);
             ActionLayout layout = model.Schema.Actions;
             var first = new List<PolicyAction>();
@@ -174,18 +165,11 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData(V5Breakthrough)]
-        [InlineData(Grandmaster)]
-        [InlineData(ChampionPolished)]
-        [InlineData(Champion)]
-        [InlineData(Turbo)]
-        [InlineData("brain_vanilla_v4")]
-        [InlineData("brain_ce_v4")]
+        [MemberData(nameof(ParityModels))]
         public void DecideForPlayMatchesFullDecideOnGreedyAndSampledActions(string name)
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(name));
-            if (!ModelStore.TryGetFixture(name, out string fixturePath)) { return; }
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(name);
+            ParityFixture fixture = ParityFixture.Load(model);
             var inference = new ActorInference(model);
             var fullRandom = new SeededRandom(17);
             var playRandom = new SeededRandom(17);
@@ -200,19 +184,6 @@ namespace SmarterCombatAI.Tests.Brain
                 PolicyAction playSampled = inference.DecideForPlay(d.Features, d.TokenMask, d.ActionMask, ActionSelection.Sample(1.5f, playRandom));
                 Assert.Equal(fullSampled, playSampled);
             }
-        }
-
-        [Fact]
-        public void MatchesExtraModelFromEnvironmentIfConfigured()
-        {
-            string extra = Environment.GetEnvironmentVariable("SCA_PARITY_EXTRA_MODEL");
-            if (string.IsNullOrEmpty(extra))
-            {
-                return;
-            }
-
-            MatchesTheTrainerOnEveryRecordedDecision(extra);
-            DecideForPlayMatchesFullDecideOnGreedyAndSampledActions(extra);
         }
 
         private static bool IsLegal(ActionLayout layout, byte[] mask, PolicyAction action)

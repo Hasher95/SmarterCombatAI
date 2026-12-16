@@ -8,14 +8,13 @@ namespace SmarterCombatAI.Tests.Brain
     public sealed class ActorInspectionTests
     {
         [Theory]
-        [InlineData("brain_vanilla_v4", 0)]
-        [InlineData("brain_ce_v4", 0.2)]
+        [InlineData(ModelStore.Vanilla, 0)]
+        [InlineData(ModelStore.CombatExtended, 0.2)]
         public void InspectionRanksLegalJointOptionsWithoutChangingTheAction(string name, float temperature)
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder(name));
+            ModelFolder model = ModelStore.Load(name);
             var inference = new ActorInference(model);
-            if (!ModelStore.TryGetFixture(name, out string fixturePath)) { return; }
-            var d = ParityFixture.Read(fixturePath).Decisions[0];
+            var d = ParityFixture.Load(model).Decisions[0];
             ActionLayout layout = model.Schema.Actions;
             var mask = new byte[model.Schema.ActionMaskSize];
             mask[ActionKinds.MaskIndex(layout, ActionKind.Continue)] = 1;

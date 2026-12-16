@@ -3,74 +3,47 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using SmarterCombatAI.Brain;
 
 namespace SmarterCombatAI.Tests.Brain
 {
-    /// <summary>Resolves bundled Models/ folders and optional external parity fixtures.</summary>
     internal static class ModelStore
     {
+        public const string Vanilla = "brain_vanilla_v4";
+        public const string CombatExtended = "brain_ce_v4";
+
+        private static readonly string ExternalStore = Environment.GetEnvironmentVariable("SCA_MODEL_STORE");
+
         public static string Root
         {
             get
             {
-                string configured = Environment.GetEnvironmentVariable("SCA_MODEL_STORE");
-                if (!string.IsNullOrEmpty(configured))
+                if (!string.IsNullOrEmpty(ExternalStore))
+                    return ExternalStore;
+
+                for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
                 {
-                    return configured;
+                    string models = Path.Combine(dir.FullName, "Models");
+                    if (Directory.Exists(models))
+                        return models;
                 }
 
-                string bundled = FindBundledModelsRoot();
-                if (bundled != null)
-                {
-                    return bundled;
-                }
-
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "sca-models");
+                throw new DirectoryNotFoundException("Cannot find Models in the checkout. Set SCA_MODEL_STORE for an external store.");
             }
         }
 
-        public static string ModelFolder(string name)
-        {
-            return Require(Path.Combine(Root, name), true);
-        }
+        public static string PathOf(string name) => Path.Combine(Root, name);
 
-        public static bool TryGetFixture(string name, out string path)
-        {
-            path = Path.Combine(Root, "parity", name + ".fixture.gz");
-            return File.Exists(path);
-        }
+        public static ModelFolder Load(string name) => ModelFolder.Load(PathOf(name));
 
         public static string Fixture(string name)
         {
-            return Require(Path.Combine(Root, "parity", name + ".fixture.gz"), false);
-        }
+            string file = name + ".fixture.gz";
+            if (string.IsNullOrEmpty(ExternalStore) && (name == Vanilla || name == CombatExtended))
+                return TestData.PathOf(Path.Combine("Parity", file));
 
-        private static string FindBundledModelsRoot()
-        {
-            DirectoryInfo dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null)
-            {
-                string candidate = Path.Combine(dir.FullName, "Models");
-                if (Directory.Exists(Path.Combine(candidate, "brain_vanilla_v4")))
-                {
-                    return candidate;
-                }
-
-                dir = dir.Parent;
-            }
-
-            return null;
-        }
-
-        private static string Require(string path, bool folder)
-        {
-            if (folder ? !Directory.Exists(path) : !File.Exists(path))
-            {
-                throw new InvalidOperationException("missing " + path + "; set SCA_MODEL_STORE or keep Models/ intact");
-            }
-
-            return path;
+            return Path.Combine(Root, "parity", file);
         }
     }
 
@@ -103,12 +76,12 @@ namespace SmarterCombatAI.Tests.Brain
     /// <summary>sca_parity's fixture file, SCAPAR01, gzipped.</summary>
     internal sealed class ParityFixture
     {
-        public string Metadata;
         public List<string> Scenarios = new List<string>();
         public List<FixtureDecision> Decisions = new List<FixtureDecision>();
 
-        public static ParityFixture Read(string path)
+        public static ParityFixture Load(ModelFolder model)
         {
+            string path = ModelStore.Fixture(model.Manifest.Name);
             using (var file = File.OpenRead(path))
             using (var gzip = new GZipStream(file, CompressionMode.Decompress))
             using (var reader = new BinaryReader(gzip))
@@ -118,7 +91,12 @@ namespace SmarterCombatAI.Tests.Brain
                     throw new InvalidDataException(path + " is not an SCAPAR01 version 1 fixture");
                 }
 
-                var fixture = new ParityFixture { Metadata = Encoding.UTF8.GetString(reader.ReadBytes(reader.ReadInt32())) };
+                using var metadata = JsonDocument.Parse(reader.ReadBytes(reader.ReadInt32()));
+                string digest = metadata.RootElement.GetProperty("weights_sha256").GetString();
+                if (digest != model.Manifest.Weights.Sha256)
+                    throw new InvalidDataException(path + " was recorded with different actor weights.");
+
+                var fixture = new ParityFixture();
                 int features = reader.ReadInt32(), tokens = reader.ReadInt32(), actions = reader.ReadInt32();
                 int kinds = reader.ReadInt32(), moves = reader.ReadInt32(), attacks = reader.ReadInt32();
                 int abilities = reader.ReadInt32(), target1 = reader.ReadInt32(), target2 = reader.ReadInt32();
@@ -129,6 +107,9 @@ namespace SmarterCombatAI.Tests.Brain
                 }
 
                 int count = reader.ReadInt32();
+                if (count <= 0)
+                    throw new InvalidDataException(path + " contains no recorded decisions.");
+
                 for (int i = 0; i < count; i++)
                 {
                     var d = new FixtureDecision

@@ -436,8 +436,8 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData(ModelRuleset.Vanilla, "brain_vanilla_v4")]
-        [InlineData(ModelRuleset.CombatExtended, "brain_ce_v4")]
+        [InlineData(ModelRuleset.Vanilla, ModelStore.Vanilla)]
+        [InlineData(ModelRuleset.CombatExtended, ModelStore.CombatExtended)]
         public void LoadsLatestBundledActorForActiveRuleset(ModelRuleset ruleset, string name)
         {
             ModelFolder selected = ModelFolder.LoadCompatible(ModelStore.Root, ruleset, Assert.Fail).First();
@@ -486,17 +486,11 @@ namespace SmarterCombatAI.Tests.Brain
         }
 
         [Theory]
-        [InlineData("brain_vanilla_v4", true)]
-        [InlineData("brain_ce_v4", true)]
-        [InlineData("v2-turbo-20261201-2226-full_suite", true)]
-        [InlineData("v4-vanilla-champion-20261202-2250-full_suite", true)]
-        [InlineData("v4-vanilla-polish-v2-20261203-1044-polish_ppo", true)]
-        [InlineData("v4-grandmaster-20261204-0915-gm_ppo", true)]
-        [InlineData("v5-4v4-breakthrough-train_v2", false)]
-        public void BundledModelLoadsAndVerifiesChecksums(string folderName, bool hasWinPredictor)
+        [InlineData(ModelStore.Vanilla)]
+        [InlineData(ModelStore.CombatExtended)]
+        public void BundledModelLoadsAndVerifiesChecksums(string folderName)
         {
-            string dir = ModelStore.ModelFolder(folderName);
-            ModelFolder model = ModelFolder.Load(dir);
+            ModelFolder model = ModelStore.Load(folderName);
             Assert.Equal(folderName, model.Manifest.Name);
             Assert.Null(ModelRulesets.Refusal(model.Manifest, model.Manifest.Ruleset));
             var inference = new ActorInference(model);
@@ -507,28 +501,15 @@ namespace SmarterCombatAI.Tests.Brain
             actionMask[0] = 1;
             ActorOutput output = inference.Decide(features, tokenMask, actionMask);
             Assert.NotNull(output.KindLogits);
-            WinPredictor predictor = model.LoadWinPredictor();
-            if (hasWinPredictor)
-            {
-                Assert.NotNull(predictor);
-            }
-            else
-            {
-                Assert.Null(predictor);
-            }
+            Assert.NotNull(model.LoadWinPredictor());
         }
 
         [Theory]
-        [InlineData("brain_vanilla_v4", "vanilla")]
-        [InlineData("brain_ce_v4", "combat_extended")]
-        [InlineData("v2-turbo-20261201-2226-full_suite", "vanilla")]
-        [InlineData("v4-vanilla-champion-20261202-2250-full_suite", "vanilla")]
-        [InlineData("v4-vanilla-polish-v2-20261203-1044-polish_ppo", "vanilla")]
-        [InlineData("v4-grandmaster-20261204-0915-gm_ppo", "vanilla")]
-        [InlineData("v5-4v4-breakthrough-train_v2", "vanilla")]
+        [InlineData(ModelStore.Vanilla, "vanilla")]
+        [InlineData(ModelStore.CombatExtended, "combat_extended")]
         public void BundledModelSaysWhichGameItPlays(string folderName, string label)
         {
-            string path = Path.Combine(ModelStore.ModelFolder(folderName), "model.json");
+            string path = Path.Combine(ModelStore.PathOf(folderName), "model.json");
 
             // The label is written in the file, not worked out from the schema's name.
             Assert.Equal(label, JsonValue.Parse(File.ReadAllText(path), path).Member("ruleset").AsString());

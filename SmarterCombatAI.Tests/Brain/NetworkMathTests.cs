@@ -142,13 +142,8 @@ namespace SmarterCombatAI.Tests.Brain
         [Fact]
         public void SharedActorParametersAreThreadSafeAcrossConcurrentWorkers()
         {
-            ModelFolder model = ModelFolder.Load(ModelStore.ModelFolder("brain_vanilla_v4"));
-            if (!ModelStore.TryGetFixture("brain_vanilla_v4", out string fixturePath))
-            {
-                return;
-            }
-
-            ParityFixture fixture = ParityFixture.Read(fixturePath);
+            ModelFolder model = ModelStore.Load(ModelStore.Vanilla);
+            ParityFixture fixture = ParityFixture.Load(model);
             var reference = new ActorInference(model);
             int count = Math.Min(32, fixture.Decisions.Count);
             var expected = new SmarterCombatAI.Brain.Control.PolicyAction[count];

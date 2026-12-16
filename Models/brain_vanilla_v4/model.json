@@ -17,7 +17,7 @@
     "file": "actor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 8632704,
-    "sha256": "ba8d05cd5c9b4e00a196a87cdce5fbe3c41f82d4b1a7ba701ba51fc32db2e040"
+    "sha256": "559f101aa4609b7b5919b8490e72cb9f698b3349a55ea0c76c621b672a3580d1"
   },
   "schema": {
     "file": "schema.json",
@@ -30,7 +30,7 @@
     "bytes": 51868,
     "sha256": "c665164f10cf3de8742b95e9319b845058e4a1a09af0429b5f761ba7a4e8ced1",
     "evidence": "the checkpoint's fingerprint rwobs-v4_gear-f34db63c8b6c09d9 is FNV-1a over this schema's layout (v4_gear:v12:7417:139:893:90:2x23:92:89:41:42:49:55:80:117)",
-    "librwsim": "rimworld-combat-ml 1040b3f (published)"
+    "librwsim": "rimworld-combat-ml ba7a053"
   },
   "action_law": {
     "selection": "greedy",
@@ -38,10 +38,10 @@
   },
   "source": {
     "host": "published",
-    "run": "v6.6-vanilla-pure-rl",
-    "stage": "p15_polish/soup2",
+    "run": "v6.9-vanilla-pure-rl",
+    "stage": "champion_soup",
     "update": 150,
-    "path": "v6.6-vanilla-pure-rl/p15_polish/soup2",
+    "path": "v6.9-vanilla-pure-rl/champion_soup",
     "checkpoint_metadata": {
       "arch_version": "2",
       "critic_conditional": "1",
@@ -54,37 +54,37 @@
       "n_world_layers": "3",
       "schema": "rwobs-v4_gear-f34db63c8b6c09d9",
       "soup_count": "2",
-      "soup_max_rel_l2": "0.002050",
-      "soup_min_cosine": "0.999998",
-      "soup_sources": "grandmaster_u125.safetensors,grandmaster_u150.safetensors",
-      "soup_weights": "0.5000,0.5000",
+      "soup_max_rel_l2": "0.045202",
+      "soup_min_cosine": "0.998978",
+      "soup_sources": "actor.safetensors,actor.safetensors",
+      "soup_weights": "0.3500,0.6500",
       "update": "150"
     },
     "files": [
       {
         "file": "actor_csharp.bin",
         "bytes": 8632704,
-        "sha256": "ba8d05cd5c9b4e00a196a87cdce5fbe3c41f82d4b1a7ba701ba51fc32db2e040"
+        "sha256": "559f101aa4609b7b5919b8490e72cb9f698b3349a55ea0c76c621b672a3580d1"
       },
       {
         "file": "actor.safetensors",
-        "bytes": 8641971,
-        "sha256": "01a154fa9e4a574e05d300af1fac6328b6cf3ba098d99db0dc32ddb5512cdb89",
+        "bytes": 8641959,
+        "sha256": "c57471d61c5ea36964c020efa3095402f8baa1b48a7fb906d863522e9ef37814",
         "note": "every tensor equals actor_csharp.bin's, bit for bit"
       }
     ],
-    "trainer": "mlx-rl 71b2cd3"
+    "trainer": "mlx-rl 67e908c"
   },
   "packaged": {
     "tool": "tools/BrainModels/brain_models.py",
-    "date": "2026-12-13T14:39:09Z"
+    "date": "2026-12-16T16:24:23Z"
   },
   "win_predictor": {
     "file": "win_predictor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 2046797,
-    "sha256": "2511a986b03a2a4d61f6f8a7037113972c87ed57de023be5636acc18d915057b",
-    "source": "v6.6-vanilla-pure-rl/p15_polish/soup2/win_predictor",
+    "sha256": "e7375da8dcfc0411b732ca0eb253b94f64e568248d3f14e8cf6d0af0eee14a7a",
+    "source": "v6.9-vanilla-pure-rl/champion_soup/win_predictor",
     "evaluation": {
       "schema": "rwobs-v4_gear-f34db63c8b6c09d9",
       "network": {
@@ -98,18 +98,18 @@
       },
       "gate_passed": true,
       "best_epoch": 4,
-      "platt_scale": 0.990602,
-      "platt_bias": 0.0339724,
+      "platt_scale": 0.641721,
+      "platt_bias": 0.0844798,
       "csharp_platt_folded": true,
       "holdout": {
-        "count": 53145,
-        "auc": 0.853419,
-        "ece_10bin": 0.031268,
-        "brier": 0.152319,
-        "brier_skill": 0.360195,
-        "log_loss": 0.460771,
-        "log_loss_ratio": 0.688648,
-        "accuracy": 0.769179
+        "count": 52361,
+        "auc": 0.840928,
+        "ece_10bin": 0.0309735,
+        "brier": 0.156614,
+        "brier_skill": 0.327974,
+        "log_loss": 0.474224,
+        "log_loss_ratio": 0.719778,
+        "accuracy": 0.762228
       }
     },
     "network": {

@@ -103,8 +103,10 @@ Turning **Scale humanlike tactics with combat skill** off keeps the tier’s rea
 Use the .NET 10 SDK. The [test project](../SmarterCombatAI.Tests/) compiles the game-independent [Brain](../SmarterCombatAI/Brain/) code and checks the bundled models. Run it from the repository root without a game installation.
 
 ```sh
-dotnet test SmarterCombatAI.Tests/SmarterCombatAI.Tests.csproj
+dotnet test SmarterCombatAI.Tests/SmarterCombatAI.Tests.csproj -c Release
 ```
+
+The [parity tests](../SmarterCombatAI.Tests/Brain/ActorParityTests.cs) replay [600 recorded decisions](../SmarterCombatAI.Tests/Data/Parity/) against the two bundled actors. Each recording includes the SHA-256 of its actor weights. Missing or mismatched recordings fail the test. The Workshop package excludes test data.
 
 The [core project](../SmarterCombatAI/SmarterCombatAI.csproj) builds without a game installation. [GameReferences.props](../GameReferences.props) restores RimWorld 1.7.5028 and Harmony 3.0.0-rc.7 from NuGet for compilation.
 

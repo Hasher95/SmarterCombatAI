@@ -7,25 +7,37 @@ namespace SmarterCombatAI.Interface
 {
     internal static class TacticalLabels
     {
+        private const int RecentUseDisplayTicks = 58;
+
+        internal static string TierName(TierPreset preset) => preset switch
+        {
+            TierPreset.Low => "SCALow".Translate(),
+            TierPreset.Medium => "SCAMedium".Translate(),
+            TierPreset.High => "SCAHigh".Translate(),
+            TierPreset.Unshackled => "SCAUnshackled".Translate(),
+            _ => throw new ArgumentOutOfRangeException(nameof(preset))
+        };
+
         internal static string Intent(Pawn pawn, BrainPawnState state, TacticalControl control, int now, out string equipment)
         {
             equipment = null;
             if (control == TacticalControl.Downed)
-                return "Unable to fight";
+                return "SCAUnable".Translate();
             if (control == TacticalControl.Idle)
-                return "Waiting for contact";
+                return "SCAWaitingContact".Translate();
             if (CeDetector.Api?.Reloading(pawn) == true)
             {
                 string ammo = CeDetector.Api.SelectedAmmo(pawn)?.label;
-                return ammo == null ? "Reloading" : "Reloading " + ammo;
+                return ammo == null ? "SCAReloading".Translate() : "SCAReloadingAmmo".Translate(ammo);
             }
             if (control != TacticalControl.Active)
-                return pawn.CurJob?.GetReport(pawn).CapitalizeFirst() ?? "Holding position";
+                return pawn.CurJob?.GetReport(pawn).CapitalizeFirst() ?? "SCAHolding".Translate();
 
-            if (state.RecentUseTick >= 0 && now - state.RecentUseTick < 58 && state.RecentUseTick >= state.Intent.ChangedTick)
+            if (state.RecentUseTick >= 0 && state.RecentUseTick >= state.Intent.ChangedTick
+                && now - state.RecentUseTick < RecentUseDisplayTicks)
                 return Option(state.RecentUse, pawn, true);
             if (state.IntentFailed || state.Intent.Kind == IntentKind.Idle)
-                return "Holding position";
+                return "SCAHolding".Translate();
 
             switch (state.Intent.Kind)
             {
@@ -33,8 +45,10 @@ namespace SmarterCombatAI.Interface
                 case IntentKind.Attack:
                     equipment = state.Intent.Verb?.EquipmentSource?.LabelShort;
                     return Option(BrainDecision.Attack(state.Intent.Target, state.Intent.Verb), pawn, true);
-                case IntentKind.ManTurret: return "Manning " + (state.Intent.Target.HasThing ? state.Intent.Target.Thing.LabelShort : "emplacement");
-                default: return "Watching the battlefield";
+                case IntentKind.ManTurret:
+                    string mount = state.Intent.Target.HasThing ? state.Intent.Target.Thing.LabelShort : "SCAEmplacement".Translate();
+                    return "SCAManning".Translate(mount);
+                default: return "SCAWatching".Translate();
             }
         }
 
@@ -43,22 +57,28 @@ namespace SmarterCombatAI.Interface
             switch (decision.Kind)
             {
                 case ActionKind.Continue:
-                    return "Continue current action";
+                    return "SCAContinueAction".Translate();
                 case ActionKind.Idle:
-                    return "Hold position";
+                    return "SCAHold".Translate();
                 case ActionKind.Move:
                     string cover = CoverAt(decision.Cell, pawn);
-                    return cover == null ? (inProgress ? "Repositioning" : "Reposition in the open")
-                        : (inProgress ? "Moving to " : "Reposition to ") + cover;
+                    if (cover == null)
+                        return (inProgress ? "SCARepositioning" : "SCARepositionOpen").Translate();
+                    return (inProgress ? "SCAMovingTo" : "SCARepositionTo").Translate(cover);
                 case ActionKind.Attack:
+                    string target = Target(decision.Target, pawn);
+                    if (inProgress)
+                        return "SCAEngaging".Translate(target);
+                    if (decision.Verb?.verbProps.IsMeleeAttack == true)
+                        return "SCAStrike".Translate(target);
+
                     Thing weapon = decision.Verb?.EquipmentSource;
-                    string attack = inProgress ? "Engaging " : decision.Verb?.verbProps.IsMeleeAttack == true ? "Strike "
-                        : weapon?.def.defName.StartsWith("Weapon_Grenade", StringComparison.Ordinal) == true ? "Throw at " : "Shoot ";
-                    return attack + Target(decision.Target, pawn);
+                    bool grenade = weapon?.def.defName.StartsWith("Weapon_Grenade", StringComparison.Ordinal) == true;
+                    return (grenade ? "SCAThrow" : "SCAShoot").Translate(target);
                 case ActionKind.UseAbility:
                     return Use(decision, pawn, inProgress);
                 default:
-                    return "Assessing the situation";
+                    return "SCAAssessing".Translate();
             }
         }
 
@@ -68,44 +88,56 @@ namespace SmarterCombatAI.Interface
             switch (usable.Kind)
             {
                 case UsableKind.Reload:
-                    return inProgress ? "Reloading" : "Reload";
+                    return (inProgress ? "SCAReloading" : "SCAReload").Translate();
                 case UsableKind.SwitchAmmo:
-                    return (inProgress ? "Loading " : "Load ") + (usable.Ammo?.label ?? "different ammunition");
+                    string ammo = usable.Ammo?.label ?? "SCADifferentAmmo".Translate();
+                    return (inProgress ? "SCALoading" : "SCALoad").Translate(ammo);
                 case UsableKind.Ability:
-                    string cast = (inProgress ? "Casting " : "Cast ") + (usable.Ability?.def?.label ?? "ability");
+                    string ability = usable.Ability?.def?.label ?? "SCAAbility".Translate();
                     if (decision.Destination.IsValid)
-                        return cast + " → " + (CoverAt(decision.Destination.Cell, pawn) ?? "new position");
-                    return decision.Target.Thing == pawn ? cast : cast + " at " + Target(decision.Target, pawn);
+                    {
+                        string destination = CoverAt(decision.Destination.Cell, pawn) ?? "SCANewPosition".Translate();
+                        return (inProgress ? "SCACastingTo" : "SCACastTo").Translate(ability, destination);
+                    }
+                    if (decision.Target.Thing == pawn)
+                        return (inProgress ? "SCACasting" : "SCACast").Translate(ability);
+                    return (inProgress ? "SCACastingAt" : "SCACastAt").Translate(ability, Target(decision.Target, pawn));
                 case UsableKind.Pack:
-                    return (inProgress ? "Using " : "Use ") + (usable.Verb?.EquipmentSource?.LabelShort ?? "utility pack");
+                    string pack = usable.Verb?.EquipmentSource?.LabelShort ?? "SCAUtilityPack".Translate();
+                    return (inProgress ? "SCAUsing" : "SCAUse").Translate(pack);
                 case UsableKind.Drug:
-                    return (inProgress ? "Taking " : "Take ") + (usable.Drug?.label ?? "combat drug");
-                case UsableKind.FieldTend:
-                    return (inProgress ? "Tending " : "Tend ") + Target(decision.Target, pawn);
-                case UsableKind.BeatFire:
-                    return (inProgress ? "Putting out fire on " : "Put out fire on ") + Target(decision.Target, pawn);
-                case UsableKind.Carry:
-                    return (inProgress ? "Carrying " : "Carry ") + Target(decision.Target, pawn);
+                    string drug = usable.Drug?.label ?? "SCACombatDrug".Translate();
+                    return (inProgress ? "SCATaking" : "SCATake").Translate(drug);
                 case UsableKind.SwitchWeapon:
-                    return (inProgress ? "Equipping " : "Equip ") + (usable.Weapon?.LabelShort ?? "weapon");
+                    string weapon = usable.Weapon?.LabelShort ?? "SCAWeapon".Translate();
+                    return (inProgress ? "SCAEquipping" : "SCAEquip").Translate(weapon);
+                case UsableKind.FieldTend:
+                    return (inProgress ? "SCATending" : "SCATend").Translate(Target(decision.Target, pawn));
+                case UsableKind.BeatFire:
+                    return (inProgress ? "SCAPuttingOut" : "SCAPutOut").Translate(Target(decision.Target, pawn));
+                case UsableKind.Carry:
+                    return (inProgress ? "SCACarrying" : "SCACarry").Translate(Target(decision.Target, pawn));
                 case UsableKind.ManTurret:
-                    return (inProgress ? "Manning " : "Man ") + Target(decision.Target, pawn);
+                    return (inProgress ? "SCAManning" : "SCAMan").Translate(Target(decision.Target, pawn));
                 case UsableKind.TargetTurret:
-                    return (inProgress ? "Directing fire at " : "Direct fire at ") + Target(decision.Target, pawn);
+                    return (inProgress ? "SCADirecting" : "SCADirect").Translate(Target(decision.Target, pawn));
                 case UsableKind.WearApparel:
-                    return (inProgress ? "Suiting up at " : "Suit up at ") + Target(decision.Target, pawn);
+                    return (inProgress ? "SCASuitingUp" : "SCASuitUp").Translate(Target(decision.Target, pawn));
                 case UsableKind.UseOutfitStand:
-                    return (inProgress ? "Swapping outfits at " : "Swap outfits at ") + Target(decision.Target, pawn);
+                    return (inProgress ? "SCASwapping" : "SCASwap").Translate(Target(decision.Target, pawn));
+                case UsableKind.Pickup:
+                case UsableKind.PickupToInventory:
+                    return (inProgress ? "SCAPickingUp" : "SCAPickUp").Translate();
                 default:
-                    return inProgress ? "Picking up a weapon" : "Pick up a weapon";
+                    return "SCAAssessing".Translate();
             }
         }
 
         private static string Target(LocalTargetInfo target, Pawn pawn)
         {
             if (!InspectionActions.IsVisible(target, pawn.MapHeld))
-                return "an unseen target";
-            return target.HasThing ? target.Thing.LabelShort : CoverAt(target.Cell, pawn) ?? "the target position";
+                return "SCAUnknownTarget".Translate();
+            return target.HasThing ? target.Thing.LabelShort : CoverAt(target.Cell, pawn) ?? "SCATargetCell".Translate();
         }
 
         private static string CoverAt(IntVec3 cell, Pawn pawn)

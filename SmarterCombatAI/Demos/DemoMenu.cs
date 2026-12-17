@@ -20,20 +20,26 @@ namespace SmarterCombatAI.Demos
         private const float SceneRow = 48f;
         private const float FieldLabel = 128f;
         private const float LaunchHeight = 66f;
+        private const float ButtonHeight = 43f;
         private const int MapsFilter = 1;
         private const int FirstCategory = 2;
         private static readonly string[] CategoryLabels =
         {
-            "All scenes", "All maps", "Core", "Manhunter", "Power grid", "Ground colonies", "Odyssey",
-            "Fortresses", "Armories", "Orbital", "Outposts", "Gravships", "Imported plans",
+            "SCADemoAllScenes".Translate(), "SCADemoAllMaps".Translate(), "SCADemoCore".Translate(),
+            "SCADemoManhunter".Translate(), "SCADemoPowerGrid".Translate(), "SCADemoGroundColonies".Translate(),
+            "Odyssey", "SCADemoFortresses".Translate(), "SCADemoArmories".Translate(), "SCADemoOrbital".Translate(),
+            "SCADemoOutposts".Translate(), "SCADemoGravships".Translate(), "SCADemoImported".Translate(),
         };
 
-        private static readonly string[] ModeLabels = { "Play", "Watch" };
-        private static readonly string[] OpponentLabels = { "Combat brain", "RimWorld AI" };
+        private static readonly string[] ModeLabels = { "SCADemoPlay".Translate(), "SCADemoWatch".Translate() };
+        private static readonly string[] OpponentLabels = { "SCACombatBrain".Translate(), "SCAVanillaAI".Translate() };
         private readonly string[] sideLabels = new string[2];
-        private static readonly string[] TierLabels = { "Low", "Medium", "High", "Unshackled" };
         private static readonly TierChoice[] Tiers = { TierChoice.Low, TierChoice.Medium, TierChoice.High, TierChoice.Unshackled };
-        private static readonly string[] SizeLabels = { "4 vs 4", "6 vs 6", "8 vs 8" };
+        private static readonly string[] TierLabels = Array.ConvertAll(Tiers, DemoHud.TierLabel);
+        private static readonly string[] SizeLabels =
+        {
+            "SCADemoVersus".Translate(4, 4), "SCADemoVersus".Translate(6, 6), "SCADemoVersus".Translate(8, 8),
+        };
 
         private readonly QuickSearchWidget search = new QuickSearchWidget { maxSearchTextLength = 90 };
         private readonly List<DemoScene> visibleScenes = new List<DemoScene>();
@@ -113,12 +119,24 @@ namespace SmarterCombatAI.Demos
 
         public override void DoWindowContents(Rect area)
         {
-            using (new TextBlock(GameFont.Medium))
-                Widgets.Label(new Rect(0f, 0f, 300f, 34f), "Demo Scenes");
-            using (new TextBlock(GameFont.Small, TextAnchor.MiddleRight, false, ModelHost.StoodIn || ModelHost.Model == null ? Skin.Amber : Skin.Teal))
-                Widgets.Label(new Rect(area.width - 380f, 0f, 340f, 34f), ModelHost.LoadSummary);
-            Widgets.DrawBoxSolid(new Rect(0f, 44f, area.width, 1f), Skin.Track);
             float listWidth = Mathf.Min(MaxListWidth, area.width * 0.30f);
+            float detailsLeft = listWidth + 30f;
+            float footerTop = area.height - LaunchHeight;
+            float buttonTop = footerTop + 14f;
+
+            using (new TextBlock(GameFont.Medium))
+                Widgets.Label(new Rect(0f, 0f, listWidth, 34f), "SCADemoScenes".Translate());
+            using (new TextBlock(GameFont.Small, TextAnchor.MiddleLeft, false, ModelHost.StoodIn || ModelHost.Model == null ? Skin.Amber : Skin.Teal))
+                Widgets.Label(new Rect(detailsLeft, 0f, area.width - detailsLeft - 40f, 34f), ModelHost.LoadSummary);
+            Widgets.DrawBoxSolid(new Rect(0f, 44f, area.width, 1f), Skin.Track);
+
+            // The learning helper can cover the window's top-right close icon.
+            if (Widgets.ButtonText(new Rect(0f, buttonTop, listWidth, ButtonHeight), CloseButtonText))
+            {
+                Close();
+                return;
+            }
+
             if (Widgets.ButtonText(new Rect(0f, 60f, listWidth, 34f), CategoryName(categoryFilter) + "   ▾"))
             {
                 var items = new List<FloatMenuOption>();
@@ -137,12 +155,12 @@ namespace SmarterCombatAI.Demos
 
             var searchRect = new Rect(0f, 102f, listWidth, QuickSearchWidget.WidgetHeight);
             search.OnGUI(searchRect, RefreshVisibleScenes);
-            TooltipHandler.TipRegion(searchRect, "Search by name, category or map filename.");
-            var list = new Rect(0f, 138f, listWidth, area.height - 138f);
+            TooltipHandler.TipRegion(searchRect, "SCADemoSearchTip".Translate());
+            var list = new Rect(0f, 138f, listWidth, footerTop - 138f);
             if (visibleScenes.Count == 0)
             {
                 using (new TextBlock(GameFont.Small, TextAnchor.MiddleCenter, false, Skin.Soft))
-                    Widgets.Label(area, "No matches in " + CategoryLabels[categoryFilter] + ". Clear the search or choose another category.");
+                    Widgets.Label(area, "SCADemoNoMatches".Translate(CategoryLabels[categoryFilter]));
                 return;
             }
             float height = visibleScenes.Count * SceneRow;
@@ -181,7 +199,7 @@ namespace SmarterCombatAI.Demos
                         Widgets.Label(new Rect(0f, row.y + 23f, rowWidth - 9f, 20f), required == "Combat Extended" ? "CE" : required);
                 }
                 string tip = candidate.Title + (candidate.UsesBlueprint ? "\n" + candidate.blueprint + ".json" : "");
-                TooltipHandler.TipRegion(row, required == null ? tip : tip + "\nRequires " + required);
+                TooltipHandler.TipRegion(row, required == null ? tip : tip + "\n" + "SCADemoRequires".Translate(required));
                 if (Widgets.ButtonInvisible(row))
                     Select(candidate);
             }
@@ -189,43 +207,59 @@ namespace SmarterCombatAI.Demos
 
             // The scene and its setup scroll if they must; the launch button stays put under them.
             Widgets.DrawBoxSolid(new Rect(listWidth + 14f, 60f, 1f, area.height - 60f), Skin.Track);
-            float x = listWidth + 30f;
             string missing = scene.MissingRequirement;
-            float buttonTop = area.height - LaunchHeight;
-            var details = new Rect(x, 54f, area.width - x, buttonTop - 60f);
+            var details = new Rect(detailsLeft, 54f, area.width - detailsLeft, footerTop - 60f);
             Widgets.BeginScrollView(details, ref detailScroll, new Rect(0f, 0f, details.width - 18f, contentHeight));
             contentHeight = DrawDetails(details.width - 18f);
             Widgets.EndScrollView();
 
-            Widgets.DrawBoxSolid(new Rect(x, buttonTop, area.width - x, 1f), Skin.Track);
+            Widgets.DrawBoxSolid(new Rect(detailsLeft, footerTop, details.width, 1f), Skin.Track);
             DemoOptions match = EffectiveOptions;
-            string problem = missing != null ? "Requires " + missing : launchError;
-            string summary = problem ?? (match.IncludesPlayer
-                ? (match.Side == DemoSide.Attackers ? "You attack" : "You defend") + "   /   "
-                    + (match.OpponentIsBrain ? "Combat brain opponent" : scene.IsManhunter ? "Manhunter pack" : "RimWorld AI opponent")
-                : DemoHud.ControllerLabel(match.Attackers) + " vs " + DemoHud.ControllerLabel(match.Defenders))
-                + (match.UsesSca ? "   /   " + match.Tier : "");
-            var line = new Rect(x, buttonTop + 8f, area.width - x - 230f, 26f);
+            string problem = missing != null ? "SCADemoRequires".Translate(missing).ToString() : launchError;
+            string summary = problem ?? MatchSummary(match);
+            var line = new Rect(detailsLeft, footerTop + 8f, details.width - 230f, 26f);
             using (new TextBlock(GameFont.Small, TextAnchor.MiddleLeft, false, problem != null ? Skin.Amber : Skin.Teal))
                 Widgets.Label(line, summary.Truncate(line.width, truncated));
             TooltipHandler.TipRegion(line, summary);
-            string note = GenScene.InPlayScene && DemoMatch.Active == null ? "Starts paused. Save your colony before leaving." : "Starts paused.";
+            string note = GenScene.InPlayScene && DemoMatch.Active == null
+                ? "SCADemoSaveFirst".Translate() : "SCADemoPaused".Translate();
             using (new TextBlock(GameFont.Small, TextAnchor.MiddleLeft, false, Skin.Soft))
-                Widgets.Label(new Rect(x, line.yMax, line.width, 24f), note.Truncate(line.width, truncated));
-            string launch = !match.IncludesPlayer ? "Watch match"
-                : match.Side == DemoSide.Attackers ? "Play as attackers" : "Play as defenders";
-            if (Widgets.ButtonText(new Rect(area.width - 222f, buttonTop + 14f, 222f, 43f), launch, active: missing == null))
+                Widgets.Label(new Rect(line.x, line.yMax, line.width, 24f), note.Truncate(line.width, truncated));
+            string launch = !match.IncludesPlayer ? "SCADemoWatchMatch".Translate()
+                : match.Side == DemoSide.Attackers ? "SCADemoPlayAttack".Translate() : "SCADemoPlayDefend".Translate();
+            if (Widgets.ButtonText(new Rect(area.width - 222f, buttonTop, 222f, ButtonHeight), launch, active: missing == null))
             {
                 if (Int32.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int seed))
                     Launch(options with { Seed = seed });
                 else
-                    launchError = "Enter a seed from -2,147,483,648 to 2,147,483,647.";
+                    launchError = "SCADemoBadSeed".Translate();
             }
             if (truncated.Count > 128)
                 truncated.Clear();
         }
 
-        private string CategoryName(int index) => CategoryLabels[index] + "  (" + categoryCounts[index] + ")";
+        private string MatchSummary(DemoOptions match)
+        {
+            string summary;
+            if (match.IncludesPlayer)
+            {
+                DemoController other = match.Side == DemoSide.Attackers ? match.Defenders : match.Attackers;
+                string opponent = scene.IsManhunter ? "SCADemoManhunterPack".Translate().ToString() : DemoHud.ControllerLabel(other);
+                string role = match.Side == DemoSide.Attackers ? "SCADemoYouAttack" : "SCADemoYouDefend";
+                summary = role.Translate(opponent);
+            }
+            else
+            {
+                summary = "SCADemoVersus".Translate(
+                    DemoHud.ControllerLabel(match.Attackers), DemoHud.ControllerLabel(match.Defenders));
+            }
+
+            if (match.UsesSca)
+                return "SCADemoMatchTier".Translate(summary, DemoHud.TierLabel(match.Tier));
+            return summary;
+        }
+
+        private string CategoryName(int index) => "SCADemoCategoryCount".Translate(CategoryLabels[index], categoryCounts[index]);
 
         private float DrawDetails(float width)
         {
@@ -242,7 +276,7 @@ namespace SmarterCombatAI.Demos
             }
 
             y += 12f;
-            bool play = Field("Mode", ModeLabels, options.IncludesPlayer ? 0 : 1, y, width) == 0;
+            bool play = Field("SCADemoMode".Translate(), ModeLabels, options.IncludesPlayer ? 0 : 1, y, width) == 0;
             options = options.WithControllers(play, options.OpponentIsBrain);
             y += 41f;
             if (!scene.IsManhunter)
@@ -253,37 +287,39 @@ namespace SmarterCombatAI.Demos
                     int defenders = scene.arena == DemoArena.Crucible ? options.SquadSize : DemoTeams.TeamSize(scene.arena, false);
                     if (scene.arena == DemoArena.MechAssault && play)
                         attackers++;
-                    sideLabels[0] = attackers == 1 ? "1 attacker" : attackers + " attackers";
-                    sideLabels[1] = defenders == 1 ? "1 defender" : defenders + " defenders";
-                    options = options with { Side = (DemoSide)Field(play ? "Your side" : "Brain side", sideLabels, (int)options.Side, y, width) };
+                    sideLabels[0] = attackers == 1 ? "SCADemoOneAttacker".Translate() : "SCADemoManyAttackers".Translate(attackers);
+                    sideLabels[1] = defenders == 1 ? "SCADemoOneDefender".Translate() : "SCADemoManyDefenders".Translate(defenders);
+                    string side = play ? "SCADemoYourSide".Translate() : "SCADemoBrainSide".Translate();
+                    options = options with { Side = (DemoSide)Field(side, sideLabels, (int)options.Side, y, width) };
                     y += 41f;
                 }
-                bool brain = Field("Opponent", OpponentLabels, options.OpponentIsBrain ? 0 : 1, y, width) == 0;
+                bool brain = Field("SCADemoOpponent".Translate(), OpponentLabels, options.OpponentIsBrain ? 0 : 1, y, width) == 0;
                 options = options.WithControllers(play, brain);
                 y += 41f;
                 if (scene.arena == DemoArena.MechAssault && options.Attackers == DemoController.Player)
-                    y = Label("Your mechanitor commands the attacking mechs.", y, width) + 8f;
+                    y = Label("SCADemoMechanitor".Translate(), y, width) + 8f;
             }
 
             if (EffectiveOptions.UsesSca)
             {
                 int tier = Math.Max(0, Array.IndexOf(Tiers, options.Tier));
-                options = options with { Tier = Tiers[Field(play ? "Opponent tier" : "Tactical tier", TierLabels, tier, y, width)] };
+                string title = play ? "SCADemoOpponentTier".Translate() : "SCATacticalTier".Translate();
+                options = options with { Tier = Tiers[Field(title, TierLabels, tier, y, width)] };
                 if (scene.arena == DemoArena.MechAssault || scene.arena == DemoArena.Mechanitors)
-                    TooltipHandler.TipRegion(new Rect(0f, y, width, 29f), "Mechanoids always use Unshackled.");
+                    TooltipHandler.TipRegion(new Rect(0f, y, width, 29f), "SCADemoMechTier".Translate());
                 y += 41f;
             }
             if (scene.arena == DemoArena.Crucible)
             {
                 int size = Math.Clamp((options.SquadSize - 4) / 2, 0, SizeLabels.Length - 1);
-                options = options with { SquadSize = 4 + 2 * Field("Squad size", SizeLabels, size, y, width) };
+                options = options with { SquadSize = 4 + 2 * Field("SCADemoSquadSize".Translate(), SizeLabels, size, y, width) };
                 y += 41f;
             }
 
-            Widgets.Label(new Rect(0f, y + 4f, FieldLabel, 27f), "Match seed");
+            Widgets.Label(new Rect(0f, y + 4f, FieldLabel, 27f), "SCADemoMatchSeed".Translate());
             string oldSeed = seedText;
             seedText = Widgets.TextField(new Rect(FieldLabel, y, 175f, 32f), seedText, 11);
-            if (Widgets.ButtonText(new Rect(FieldLabel + 184f, y, 124f, 32f), "Randomize"))
+            if (Widgets.ButtonText(new Rect(FieldLabel + 184f, y, 124f, 32f), "SCADemoRandomize".Translate()))
                 seedText = RandomSeed();
             if (oldSeed != seedText)
                 launchError = null;
@@ -307,7 +343,7 @@ namespace SmarterCombatAI.Demos
             if (GenScene.InPlayScene && DemoMatch.Active == null)
             {
                 Find.WindowStack.Add(new Dialog_Confirm(
-                    "Launch a demo? Unsaved progress in this game will be lost.", "Launch Demo", OpenMatch));
+                    "SCADemoConfirm".Translate(), "SCADemoLaunch".Translate(), OpenMatch));
             }
             else
             {

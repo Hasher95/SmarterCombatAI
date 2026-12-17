@@ -57,11 +57,11 @@ namespace SmarterCombatAI.Interface
         internal static void DrawToggle(Rect rect)
         {
             bool pinned = Pinned;
-            if (!Widgets.ButtonText(rect, pinned ? "Unpin" : "Pin"))
+            if (!Widgets.ButtonText(rect, pinned ? "SCAUnpin".Translate() : "SCAPin".Translate()))
             {
                 TooltipHandler.TipRegion(rect, pinned
-                    ? "Return Tactics to the pawn tab."
-                    : "Follow the last selected combat pawn in a floating panel.");
+                    ? "SCAUnpinHint".Translate()
+                    : "SCAPinHint".Translate());
                 return;
             }
 
@@ -113,7 +113,7 @@ namespace SmarterCombatAI.Interface
             {
                 if (name == null)
                 {
-                    name = pawn == null ? "Tactics" : pawn.LabelShortCap;
+                    name = pawn == null ? "SCAPawnTab".Translate() : pawn.LabelShortCap;
                     nameWidth = Mathf.Min(Text.CalcSize(name).x, area.width - 120f);
                 }
 
@@ -127,13 +127,13 @@ namespace SmarterCombatAI.Interface
                 Widgets.DrawHighlightIfMouseover(title);
                 if (Widgets.ButtonInvisible(title))
                     CameraJumper.TryJumpAndSelect(pawn);
-                TooltipHandler.TipRegion(title, "Select and center on this pawn.");
+                TooltipHandler.TipRegion(title, "SCACenterPawn".Translate());
                 panel.Draw(new Rect(0f, HeaderHeight, area.width, area.height - HeaderHeight));
                 return;
             }
 
-            string idle = pawn == null ? "Select a combat pawn."
-                : pawn.Dead ? "Pawn died." : "Pawn left the map.";
+            string idle = pawn == null ? "SCASelectPawn".Translate()
+                : pawn.Dead ? "SCAPawnDied".Translate() : "SCAPawnLeft".Translate();
             using (new TextBlock(GameFont.Small, TextAnchor.UpperLeft, true, Skin.Soft))
                 Widgets.Label(new Rect(14f, HeaderHeight + 12f, area.width - 96f, IdleHeight - 20f), idle);
             DrawToggle(new Rect(area.width - 72f, HeaderHeight + 12f, 58f, 26f));

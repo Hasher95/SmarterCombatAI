@@ -1,4 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
   <SCAPawnTab>Tactics</SCAPawnTab>
+  <SCAGeneral>General</SCAGeneral>
+  <SCATuning>Tuning</SCATuning>
+  <SCAModelDiagnostics>Model and diagnostics</SCAModelDiagnostics>
+  <SCAAuto>Auto</SCAAuto>
+  <SCALow>Low</SCALow>
+  <SCAMedium>Medium</SCAMedium>
+  <SCAHigh>High</SCAHigh>
+  <SCAUnshackled>Unshackled</SCAUnshackled>
+  <SCAAttackers>Attackers</SCAAttackers>
+  <SCADefenders>Defenders</SCADefenders>
+  <SCASkirmishers>Skirmishers</SCASkirmishers>
+  <SCACombatBrain>Combat brain</SCACombatBrain>
+  <SCADemoScenes>Demo Scenes</SCADemoScenes>
+  <SCAWhoUsesBrain>Who uses the combat brain?</SCAWhoUsesBrain>
+  <SCARaiders>Raiders</SCARaiders>
+  <SCARaidersHint>Hostile factions</SCARaidersHint>
+  <SCAAllies>Allies</SCAAllies>
+  <SCAAlliesHint>Visitors, escorts and allied reinforcements</SCAAlliesHint>
+  <SCAMechs>Mechs</SCAMechs>
+  <SCAMechsHint>Combat mechs use Unshackled. Set yours to Work for automatic combat.</SCAMechsHint>
+  <SCAColonists>Colonists</SCAColonists>
+  <SCAColonistsHint>Select a colonist and click Combat brain or use the Tactics tab. Draft to take control.</SCAColonistsHint>
+  <SCAAutoEquip>Colonist auto equip</SCAAutoEquip>
+  <SCAAutoEquipHint>Let controlled colonists swap weapons, armor and outfit stands in combat.</SCAAutoEquipHint>
+  <SCATacticalTier>Tactical tier</SCATacticalTier>
+  <SCATacticalTierHint>Higher tiers react faster and consider more options.</SCATacticalTierHint>
+  <SCAEnemies>Enemies</SCAEnemies>
+  <SCAColonistsAndAllies>Colonists and allies</SCAColonistsAndAllies>
+  <SCASkillHint>Shooting, Melee and traits affect timing and precision. Unshackled ignores skill.</SCASkillHint>
+  <SCAScaleSkill>Scale humanlike tactics with combat skill</SCAScaleSkill>
+  <SCADecisionTiming>DECISION TIMING</SCADecisionTiming>
+  <SCAEngagementMemory>Engagement memory</SCAEngagementMemory>
+  <SCAEngagementHint>How long a recent attack keeps a pawn in combat.</SCAEngagementHint>
+  <SCADecisionInterval>Decision interval</SCADecisionInterval>
+  <SCAIntervalHint>Events can prompt an earlier decision. Pawns may wait longer in large fights.</SCAIntervalHint>
+  <SCAUnsupportedAllies>Fight beside unsupported allies (experimental)</SCAUnsupportedAllies>
+  <SCAUnsupportedAlliesHint>Experimental. With this off, unsupported allies return the side to vanilla AI. Unsupported enemies always do.</SCAUnsupportedAlliesHint>
+  <SCARewardDials>REWARD DIALS</SCARewardDials>
+  <SCAValueLives>Value of lives</SCAValueLives>
+  <SCAValueLivesHint>How much this role values keeping its fighters alive.</SCAValueLivesHint>
+  <SCABaseProtection>Base protection weight</SCABaseProtection>
+  <SCABaseProtectionHint>How much this role values preventing damage to the base.</SCABaseProtectionHint>
+  <SCASpite>Spite weight</SCASpite>
+  <SCASpiteHint>How much this role values inflicting losses on the opposing side.</SCASpiteHint>
+  <SCAResetDials>Reset reward dials</SCAResetDials>
+  <SCACeLoadFailed>Combat Extended is enabled, but its combat code failed to load.</SCACeLoadFailed>
+  <SCAReloadModel>Reload model</SCAReloadModel>
+  <SCAOverlays>OVERLAYS</SCAOverlays>
+  <SCADebugOverlay>Debug overlay</SCADebugOverlay>
+  <SCADebugHint>Show each driven pawn's last action and a line to its target.</SCADebugHint>
+  <SCABudgetOverlay>Budget overlay</SCABudgetOverlay>
+  <SCABudgetHint>Show the brain's cost per tick.</SCABudgetHint>
+  <SCAReplays>COMBAT REPLAYS</SCAReplays>
+  <SCARecordReplays>Record combat replays locally</SCARecordReplays>
+  <SCARecordReplaysHint>Save combat replays on this computer.</SCARecordReplaysHint>
+  <SCAChecksums>Include decision observation checksums</SCAChecksums>
+  <SCAChecksumsHint>Record a checksum of the brain's observation and masks at each model decision.</SCAChecksumsHint>
+  <SCADeveloper>DEVELOPER</SCADeveloper>
+  <SCAScriptedAI>Use scripted AI for this session</SCAScriptedAI>
+  <SCAScriptedAIHint>Test with a rule that attacks or approaches the closest enemy.</SCAScriptedAIHint>
+  <SCALogCoverage>Log coverage report</SCALogCoverage>
+  <SCAAutoHint>Auto follows the difficulty of the loaded colony.</SCAAutoHint>
+  <SCAAutoTier>Auto ({0})</SCAAutoTier>
+  <SCATickDuration>{0} ticks ({1} s)</SCATickDuration>
+  <SCATierSummary>{0} considers up to {2} enemies and {3} cells. Reaction time is {1} ticks. Execution noise is {4}. Orders can change after {5} ticks.</SCATierSummary>
+  <SCAAttacks>Attacks</SCAAttacks>
+  <SCAMoves>Moves</SCAMoves>
+  <SCAAbilities>Abilities</SCAAbilities>
+  <SCAActive>AI active</SCAActive>
+  <SCADrafted>Drafted</SCADrafted>
+  <SCAPlayerOrder>Player order</SCAPlayerOrder>
+  <SCAVanillaAI>RimWorld AI</SCAVanillaAI>
+  <SCADowned>Downed</SCADowned>
+  <SCAOutOfCombat>Out of combat</SCAOutOfCombat>
+  <SCANoForecast>No forecast</SCANoForecast>
+  <SCAEstimate>Win estimate from this pawn’s view</SCAEstimate>
+  <SCAEstimateHint>Estimates depend on the selected pawn and can differ between pawns. Change is in percentage points for the team on the left. The center mark is 50%.</SCAEstimateHint>
+  <SCAActionsConsidered>Actions considered</SCAActionsConsidered>
+  <SCAGroupedOptions>{0} ({1} options)</SCAGroupedOptions>
+  <SCAPreference>AI preference</SCAPreference>
+  <SCAPreferenceHint>How strongly the model preferred each action before execution noise. This does not predict success.</SCAPreferenceHint>
+  <SCAWaiting>Waiting for a decision.</SCAWaiting>
+  <SCANoDecision>No combat brain decision.</SCANoDecision>
+  <SCAPawnToggle>Combat brain for this pawn</SCAPawnToggle>
+  <SCAHideDetails>Hide details</SCAHideDetails>
+  <SCAShowDetails>Show decision details</SCAShowDetails>
+  <SCAInspectTargets>Inspect targets, moves and abilities</SCAInspectTargets>
+  <SCAInspectActions>Inspect actions</SCAInspectActions>
+  <SCALegalActions>LEGAL ACTIONS</SCALegalActions>
+  <SCAContinueWait>Continue, Wait</SCAContinueWait>
+  <SCAContinue>Continue</SCAContinue>
+  <SCAWait>Wait</SCAWait>
+  <SCANoLegalActions>No legal actions</SCANoLegalActions>
+  <SCAUnpin>Unpin</SCAUnpin>
+  <SCAPin>Pin</SCAPin>
+  <SCAUnpinHint>Return Tactics to the pawn tab.</SCAUnpinHint>
+  <SCAPinHint>Follow the last selected combat pawn in a floating panel.</SCAPinHint>
+  <SCACenterPawn>Select and center on this pawn.</SCACenterPawn>
+  <SCASelectPawn>Select a combat pawn.</SCASelectPawn>
+  <SCAPawnDied>Pawn died.</SCAPawnDied>
+  <SCAPawnLeft>Pawn left the map.</SCAPawnLeft>
+  <SCAOptInHint>Engage automatically when hostiles are on the map. Drafting restores manual control.</SCAOptInHint>
+  <SCABrainOff>The combat brain is off in the mod settings.</SCABrainOff>
+  <SCAIncapable>This pawn is incapable of violence.</SCAIncapable>
+  <SCAColonistsOff>Turn on Colonists in the mod settings.</SCAColonistsOff>
 </LanguageData>

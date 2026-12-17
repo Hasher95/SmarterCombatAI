@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <SCADemoAllScenes>All scenes</SCADemoAllScenes>
+  <SCADemoAllMaps>All maps</SCADemoAllMaps>
+  <SCADemoCore>Core</SCADemoCore>
+  <SCADemoManhunter>Manhunter</SCADemoManhunter>
+  <SCADemoPowerGrid>Power grid</SCADemoPowerGrid>
+  <SCADemoGroundColonies>Ground colonies</SCADemoGroundColonies>
+  <SCADemoFortresses>Fortresses</SCADemoFortresses>
+  <SCADemoArmories>Armories</SCADemoArmories>
+  <SCADemoOrbital>Orbital</SCADemoOrbital>
+  <SCADemoOutposts>Outposts</SCADemoOutposts>
+  <SCADemoGravships>Gravships</SCADemoGravships>
+  <SCADemoImported>Imported plans</SCADemoImported>
+
+  <SCADemoPlay>Play</SCADemoPlay>
+  <SCADemoWatch>Watch</SCADemoWatch>
+  <SCADemoVersus>{0} vs {1}</SCADemoVersus>
+  <SCADemoNoMatches>No matches in {0}. Clear the search or choose another category.</SCADemoNoMatches>
+  <SCADemoRequires>Requires {0}</SCADemoRequires>
+  <SCADemoYouAttack>You attack / {0}</SCADemoYouAttack>
+  <SCADemoYouDefend>You defend / {0}</SCADemoYouDefend>
+  <SCADemoManhunterPack>Manhunter pack</SCADemoManhunterPack>
+  <SCADemoMatchTier>{0} / {1}</SCADemoMatchTier>
+  <SCADemoOneAttacker>1 attacker</SCADemoOneAttacker>
+  <SCADemoManyAttackers>{0} attackers</SCADemoManyAttackers>
+  <SCADemoOneDefender>1 defender</SCADemoOneDefender>
+  <SCADemoManyDefenders>{0} defenders</SCADemoManyDefenders>
+  <SCADemoCategoryCount>{0} ({1})</SCADemoCategoryCount>
+  <SCADemoSearchTip>Search by name, category or map filename.</SCADemoSearchTip>
+  <SCADemoSaveFirst>Starts paused. Save your colony before leaving.</SCADemoSaveFirst>
+  <SCADemoPaused>Starts paused.</SCADemoPaused>
+  <SCADemoWatchMatch>Watch match</SCADemoWatchMatch>
+  <SCADemoPlayAttack>Play as attackers</SCADemoPlayAttack>
+  <SCADemoPlayDefend>Play as defenders</SCADemoPlayDefend>
+  <SCADemoBadSeed>Enter a seed from -2,147,483,648 to 2,147,483,647.</SCADemoBadSeed>
+  <SCADemoMode>Mode</SCADemoMode>
+  <SCADemoYourSide>Your side</SCADemoYourSide>
+  <SCADemoBrainSide>Brain side</SCADemoBrainSide>
+  <SCADemoOpponent>Opponent</SCADemoOpponent>
+  <SCADemoMechanitor>Your mechanitor commands the attacking mechs.</SCADemoMechanitor>
+  <SCADemoOpponentTier>Opponent tier</SCADemoOpponentTier>
+  <SCADemoMechTier>Mechanoids always use Unshackled.</SCADemoMechTier>
+  <SCADemoSquadSize>Squad size</SCADemoSquadSize>
+  <SCADemoMatchSeed>Match seed</SCADemoMatchSeed>
+  <SCADemoRandomize>Randomize</SCADemoRandomize>
+  <SCADemoConfirm>Launch a demo? Unsaved progress in this game will be lost.</SCADemoConfirm>
+  <SCADemoLaunch>Launch Demo</SCADemoLaunch>
+  <SCADemoLoading>Wait for RimWorld to finish loading.</SCADemoLoading>
+  <SCADemoNoRoom>This map has too few open starting cells for both teams.</SCADemoNoRoom>
+  <SCADemoManhunters>Manhunters</SCADemoManhunters>
+
+  <SCADemoExit>Exit Demo</SCADemoExit>
+  <SCADemoResults>Results</SCADemoResults>
+  <SCADemoYou>You</SCADemoYou>
+
+  <SCADemoMapSize>{0} × {1} cells</SCADemoMapSize>
+  <SCADemoEntryOptions>Entry options</SCADemoEntryOptions>
+  <SCADemoEnlarge>Enlarge</SCADemoEnlarge>
+  <SCADemoBoard>Board the ship from its docking platform.</SCADemoBoard>
+  <SCADemoLanded>Raid a landed gravship. The defenders start inside the hull.</SCADemoLanded>
+  <SCADemoOdysseyLayout>A ground raid on a local Odyssey layout.</SCADemoOdysseyLayout>
+  <SCADemoImportRaid>Raid a colony built from an imported plan.</SCADemoImportRaid>
+  <SCADemoBoardingTeams>8 raiders vs 6 defenders | Vacsuits on both sides</SCADemoBoardingTeams>
+  <SCADemoRaidTeams>8 raiders vs 6 defenders</SCADemoRaidTeams>
+
+  <SCADemoStanding>Standing</SCADemoStanding>
+  <SCADemoGone>Gone</SCADemoGone>
+  <SCADemoSideController>{0} / {1}</SCADemoSideController>
+  <SCADemoTally>{0} of {1} standing</SCADemoTally>
+  <SCADemoAttackersWin>Attackers win</SCADemoAttackersWin>
+  <SCADemoDefendersWin>Defenders win</SCADemoDefendersWin>
+  <SCADemoAttackersFled>Defenders win · attackers fled</SCADemoAttackersFled>
+  <SCADemoDefendersFled>Attackers win · defenders fled</SCADemoDefendersFled>
+  <SCADemoDraw>Draw</SCADemoDraw>
+  <SCADemoTimeLimit>Time limit reached</SCADemoTimeLimit>
+  <SCADemoStopped>Match stopped</SCADemoStopped>
+  <SCADemoBrainWon>Brain won</SCADemoBrainWon>
+  <SCADemoBrainLost>Brain lost</SCADemoBrainLost>
+  <SCADemoSeed>Seed {0}</SCADemoSeed>
+  <SCADemoRematch>Rematch · Seed {0}</SCADemoRematch>
+  <SCADemoKills>Kills</SCADemoKills>
+  <SCADemoDowns>Downs</SCADemoDowns>
+  <SCADemoDealt>Dealt</SCADemoDealt>
+  <SCADemoTaken>Taken</SCADemoTaken>
+  <SCADemoShots>Shots</SCADemoShots>
+
+  <SCADemoFighter>Fighter</SCADemoFighter>
+  <SCADemoSide>Side</SCADemoSide>
+  <SCADemoState>State</SCADemoState>
+  <SCADemoDamageDealt>Damage dealt</SCADemoDamageDealt>
+  <SCADemoDamageTaken>Damage taken</SCADemoDamageTaken>
+  <SCADemoView>View battlefield</SCADemoView>
+  <SCADemoViewHint>Close this report and keep the match loaded.</SCADemoViewHint>
+  <SCADemoEdit>Edit setup</SCADemoEdit>
+  <SCADemoEditHint>Open Demo Scenes over the current battlefield.</SCADemoEditHint>
+  <SCADemoEnd>End demo</SCADemoEnd>
+  <SCADemoEndHint>Unload this match and return to Demo Scenes.</SCADemoEndHint>
+  <SCADemoNextSeed>Play next seed</SCADemoNextSeed>
+  <SCADemoNextSeedHint>Use the same setup with the next seed.</SCADemoNextSeedHint>
+  <SCADemoRematchHint>Replay this setup with the same seed.</SCADemoRematchHint>
+  <SCADemoAttacker>Attacker</SCADemoAttacker>
+  <SCADemoDefender>Defender</SCADemoDefender>
+  <SCADemoNameBrawler>Brawler {0}</SCADemoNameBrawler>
+  <SCADemoNameBreacher>Breacher {0}</SCADemoNameBreacher>
+  <SCADemoNameEMPSpecialist>EMP specialist {0}</SCADemoNameEMPSpecialist>
+  <SCADemoNameFlanker>Flanker {0}</SCADemoNameFlanker>
+  <SCADemoNameGrenadier>Grenadier {0}</SCADemoNameGrenadier>
+  <SCADemoNameGuard>Guard {0}</SCADemoNameGuard>
+  <SCADemoNameGunner>Gunner {0}</SCADemoNameGunner>
+  <SCADemoNameMarksman>Marksman {0}</SCADemoNameMarksman>
+  <SCADemoNameMechanitor>Mechanitor {0}</SCADemoNameMechanitor>
+  <SCADemoNamePoint>Point {0}</SCADemoNamePoint>
+  <SCADemoNameRearGuard>Rear guard {0}</SCADemoNameRearGuard>
+  <SCADemoNameRifleman>Rifleman {0}</SCADemoNameRifleman>
+  <SCADemoNameShieldBearer>Shield-bearer {0}</SCADemoNameShieldBearer>
+  <SCADemoNameShotgunner>Shotgunner {0}</SCADemoNameShotgunner>
+  <SCADemoNameSlasher>Slasher {0}</SCADemoNameSlasher>
+</LanguageData>

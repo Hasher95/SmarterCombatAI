@@ -24,20 +24,6 @@ namespace SmarterCombatAI.Brain
             return timeUp ? DemoOutcome.TimeLimit : (DemoOutcome?)null;
         }
 
-        internal static string Headline(DemoOutcome outcome)
-        {
-            switch (outcome)
-            {
-                case DemoOutcome.AttackersWin: return "Attackers win";
-                case DemoOutcome.DefendersWin: return "Defenders win";
-                case DemoOutcome.AttackersRetreated: return "Defenders win · attackers fled";
-                case DemoOutcome.DefendersRetreated: return "Attackers win · defenders fled";
-                case DemoOutcome.Draw: return "Draw";
-                case DemoOutcome.TimeLimit: return "Time limit reached";
-                default: return "Match stopped";
-            }
-        }
-
         internal static BrainResult Brain(DemoOutcome outcome, bool brainAttacks, bool brainDefends)
         {
             DemoSide? winner = Winner(outcome);

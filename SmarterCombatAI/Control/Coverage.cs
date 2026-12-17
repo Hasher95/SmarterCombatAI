@@ -99,12 +99,12 @@ namespace SmarterCombatAI.Control
 
             if (pawn.IsMutant)
             {
-                return "mutant " + (pawn.mutant?.Def?.defName ?? "");
+                return "SCAGapMutant".Translate(pawn.mutant.Def?.defName ?? pawn.def.defName);
             }
 
             if (pawn.RaceProps.Humanlike && !pawn.DevelopmentalStage.Adult())
             {
-                return "a pawn that is not an adult";
+                return "SCAGapNotAdult".Translate();
             }
 
             return "";
@@ -127,9 +127,19 @@ namespace SmarterCombatAI.Control
             }
 
             RaceProperties race = pawn.RaceProps;
-            string kind = race.Humanlike ? "humanlike race" : race.IsMechanoid ? "mechanoid" : race.IsAnomalyEntity ? "entity"
-                : race.Insect ? "insect" : race.Animal ? "animal" : "race";
-            string text = kind + " " + def.defName;
+            string key = "SCAGapRace";
+            if (race.Humanlike)
+                key = "SCAGapHumanlike";
+            else if (race.IsMechanoid)
+                key = "SCAGapMechanoid";
+            else if (race.IsAnomalyEntity)
+                key = "SCAGapEntity";
+            else if (race.Insect)
+                key = "SCAGapInsect";
+            else if (race.Animal)
+                key = "SCAGapAnimal";
+
+            string text = key.Translate(def.defName);
             RaceGapCache[def] = text;
             return text;
         }

@@ -17,9 +17,9 @@ namespace SmarterCombatAI.Demos
     {
         // The furthest the game's camera pulls back (CameraMapConfig.sizeRange).
         private const float MaxCameraSize = 60f;
-        private const int SkirmishMatchTicks = 10800;
-        private const int RaidMatchTicks = 18000;
-        private const int LargeRaidMatchTicks = 24000;
+        private const int SkirmishMatchTicks = 180 * GenTicks.TicksPerRealSecond;
+        private const int RaidMatchTicks = 300 * GenTicks.TicksPerRealSecond;
+        private const int LargeRaidMatchTicks = 400 * GenTicks.TicksPerRealSecond;
         private readonly List<Pawn> attackers = new List<Pawn>();
         private readonly List<Pawn> defenders = new List<Pawn>();
         private readonly DemoHud hud = new DemoHud();
@@ -54,7 +54,7 @@ namespace SmarterCombatAI.Demos
         internal DemoSide? SideOf(Pawn pawn) => attackers.Contains(pawn) ? DemoSide.Attackers
             : defenders.Contains(pawn) ? DemoSide.Defenders : null;
 
-        internal string AttackerLabel => manhunterLabel ?? "Attackers";
+        internal string AttackerLabel => manhunterLabel ?? "SCAAttackers".Translate().ToString();
         internal int TimeLimitTicks => scene.IsRaid ? (largeMap ? LargeRaidMatchTicks : RaidMatchTicks) : SkirmishMatchTicks;
         internal int ElapsedTicks => (Finished ? endTick : Find.TickManager.TicksGame) - startTick;
         internal IReadOnlyList<Pawn> Attackers => attackers;
@@ -74,17 +74,17 @@ namespace SmarterCombatAI.Demos
         {
             if (LongEventHandler.AnyEventNowOrWaiting)
             {
-                error = "Wait for RimWorld to finish loading.";
+                error = "SCADemoLoading".Translate();
                 return false;
             }
             if (scene.MissingRequirement is string missing)
             {
-                error = "This demo requires " + missing + ".";
+                error = "SCADemoRequires".Translate(missing);
                 return false;
             }
             if (!DemoTeams.CanFieldTeams(scene))
             {
-                error = "This map has too few open starting cells for both teams.";
+                error = "SCADemoNoRoom".Translate();
                 return false;
             }
 
@@ -204,7 +204,7 @@ namespace SmarterCombatAI.Demos
                 if (scene.IsManhunter)
                 {
                     PawnKindDef kind = DemoTeams.SpawnManhunters(map, scene, attackers, blueprint, bpOrigin);
-                    manhunterLabel = kind != null ? kind.GetLabelPlural().CapitalizeFirst() : "Manhunters";
+                    manhunterLabel = kind != null ? kind.GetLabelPlural().CapitalizeFirst() : "SCADemoManhunters".Translate();
                 }
                 else
                 {

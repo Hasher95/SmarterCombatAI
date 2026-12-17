@@ -26,6 +26,7 @@ namespace SmarterCombatAI.Demos
         public string prefab;
         public string animalKind;
         public float animalPoints = 1200f;
+        [MustTranslate]
         public string teams;
         public bool requiresBiotech;
         public bool requiresOdyssey;
@@ -79,11 +80,11 @@ namespace SmarterCombatAI.Demos
                         : ship ? DemoCategory.Gravship : DemoCategory.Imported,
                     blueprint = entry.Key,
                     layout = map,
-                    description = map.InVacuum ? "Board the ship from its docking platform."
-                        : ship ? "Raid a landed gravship. The defenders start inside the hull."
-                        : prefab ? "A ground raid on a local Odyssey layout."
-                        : "Raid a colony built from an imported plan.",
-                    teams = "8 raiders vs 6 defenders" + (map.InVacuum ? " | Vacsuits on both sides" : ""),
+                    description = map.InVacuum ? "SCADemoBoard".Translate()
+                        : ship ? "SCADemoLanded".Translate()
+                        : prefab ? "SCADemoOdysseyLayout".Translate()
+                        : "SCADemoImportRaid".Translate(),
+                    teams = map.InVacuum ? "SCADemoBoardingTeams".Translate() : "SCADemoRaidTeams".Translate(),
                     requiresOdyssey = prefab || ship || map.InVacuum,
                     requiresCE = entry.Key.StartsWith("ce_", StringComparison.OrdinalIgnoreCase)
                         || entry.Key.Contains("_ce_", StringComparison.OrdinalIgnoreCase),

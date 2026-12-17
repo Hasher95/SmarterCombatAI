@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Brain;
+using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Interface;
 using UnityEngine;
 using Verse;
@@ -18,6 +19,7 @@ namespace SmarterCombatAI.Demos
         private int shownAttackers = -1;
         private int shownDefenders = -1;
         private int shownSecond = -1;
+        private readonly string defenderLabel = "SCADefenders".Translate().ToString().ToUpperInvariant();
         private string attackerLabel;
         private string attackerCount;
         private string defenderCount;
@@ -37,7 +39,7 @@ namespace SmarterCombatAI.Demos
                 shownDefenders = defendersStanding;
                 defenderCount = defendersStanding + " / " + match.Defenders.Count;
             }
-            int second = match.ElapsedTicks / 60;
+            int second = match.ElapsedTicks / GenTicks.TicksPerRealSecond;
             if (second != shownSecond)
             {
                 shownSecond = second;
@@ -66,20 +68,20 @@ namespace SmarterCombatAI.Demos
                 Widgets.Label(title, match.Scene.Title.Truncate(title.width, truncated));
                 using (new TextBlock(GameFont.Tiny, TextAnchor.MiddleRight, newColor: Skin.Soft))
                     Widgets.Label(new Rect(Width - Edge - ButtonWidth - 160f, 8f, 150f, 24f), clock);
-                if (Widgets.ButtonText(new Rect(Width - Edge - ButtonWidth, 8f, ButtonWidth, 28f), "Exit Demo"))
+                if (Widgets.ButtonText(new Rect(Width - Edge - ButtonWidth, 8f, ButtonWidth, 28f), "SCADemoExit".Translate()))
                     DemoMatch.ExitToBrowser();
 
                 float side = (Width - Edge * 2f - SideGap) / 2f;
                 Side(new Rect(Edge, 40f, side, 32f), attackerLabel, match.Options.Attackers, attackerCount,
                     Share(attackersStanding, match.Attackers.Count), DemoScene.AttackerColor);
-                Side(new Rect(Edge + side + SideGap, 40f, side, 32f), "DEFENDERS", match.Options.Defenders, defenderCount,
+                Side(new Rect(Edge + side + SideGap, 40f, side, 32f), defenderLabel, match.Options.Defenders, defenderCount,
                     Share(defendersStanding, match.Defenders.Count), DemoScene.DefenderColor);
 
                 if (finished)
                 {
                     var status = new Rect(Edge, 78f, Width - Edge * 2f - ButtonWidth - 10f, 20f);
                     Widgets.Label(status, match.Report.Headline);
-                    if (Widgets.ButtonText(new Rect(Width - Edge - ButtonWidth, 75f, ButtonWidth, 24f), "Results"))
+                    if (Widgets.ButtonText(new Rect(Width - Edge - ButtonWidth, 75f, ButtonWidth, 24f), "SCADemoResults".Translate()))
                         DemoResultWindow.Open(match.Report);
                 }
             }
@@ -98,11 +100,13 @@ namespace SmarterCombatAI.Demos
             Skin.Bar(new Rect(rect.x, rect.y + 26f, rect.width, 6f), share, color);
         }
 
+        internal static string TierLabel(TierChoice tier) => TacticalLabels.TierName(TierSettings.Resolve(tier, 1f).Preset);
+
         internal static string ControllerLabel(DemoController controller) => controller switch
         {
-            DemoController.Sca => "Combat brain",
-            DemoController.Player => "You",
-            _ => "RimWorld AI",
+            DemoController.Sca => "SCACombatBrain".Translate(),
+            DemoController.Player => "SCADemoYou".Translate(),
+            _ => "SCAVanillaAI".Translate(),
         };
 
         private static float Share(int standing, int total) => total == 0 ? 0f : (float)standing / total;
@@ -110,7 +114,7 @@ namespace SmarterCombatAI.Demos
         /// <summary>Game time as minutes and seconds, at sixty ticks to the second.</summary>
         internal static string Clock(int ticks)
         {
-            int seconds = Mathf.Max(0, ticks) / 60;
+            int seconds = Mathf.Max(0, ticks) / GenTicks.TicksPerRealSecond;
             return seconds / 60 + ":" + (seconds % 60).ToString("00");
         }
     }

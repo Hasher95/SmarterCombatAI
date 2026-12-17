@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <SCAReloadingAmmo>Reloading {0}</SCAReloadingAmmo>
+  <SCAEmplacement>emplacement</SCAEmplacement>
+  <SCARepositioning>Repositioning</SCARepositioning>
+  <SCARepositionOpen>Reposition in the open</SCARepositionOpen>
+  <SCAMovingTo>Moving to {0}</SCAMovingTo>
+  <SCARepositionTo>Reposition to {0}</SCARepositionTo>
+  <SCAEngaging>Engaging {0}</SCAEngaging>
+  <SCAStrike>Strike {0}</SCAStrike>
+  <SCAThrow>Throw at {0}</SCAThrow>
+  <SCAShoot>Shoot {0}</SCAShoot>
+  <SCAReloading>Reloading</SCAReloading>
+  <SCAReload>Reload</SCAReload>
+  <SCADifferentAmmo>different ammunition</SCADifferentAmmo>
+  <SCALoading>Loading {0}</SCALoading>
+  <SCALoad>Load {0}</SCALoad>
+  <SCAAbility>ability</SCAAbility>
+  <SCANewPosition>new position</SCANewPosition>
+  <SCACastingTo>Casting {0} → {1}</SCACastingTo>
+  <SCACastTo>Cast {0} → {1}</SCACastTo>
+  <SCACasting>Casting {0}</SCACasting>
+  <SCACast>Cast {0}</SCACast>
+  <SCACastingAt>Casting {0} at {1}</SCACastingAt>
+  <SCACastAt>Cast {0} at {1}</SCACastAt>
+  <SCAUtilityPack>utility pack</SCAUtilityPack>
+  <SCAUsing>Using {0}</SCAUsing>
+  <SCAUse>Use {0}</SCAUse>
+  <SCACombatDrug>combat drug</SCACombatDrug>
+  <SCATaking>Taking {0}</SCATaking>
+  <SCATake>Take {0}</SCATake>
+  <SCAWeapon>weapon</SCAWeapon>
+  <SCAEquipping>Equipping {0}</SCAEquipping>
+  <SCAEquip>Equip {0}</SCAEquip>
+  <SCATending>Tending {0}</SCATending>
+  <SCATend>Tend {0}</SCATend>
+  <SCAPuttingOut>Putting out fire on {0}</SCAPuttingOut>
+  <SCAPutOut>Put out fire on {0}</SCAPutOut>
+  <SCACarrying>Carrying {0}</SCACarrying>
+  <SCACarry>Carry {0}</SCACarry>
+  <SCAManning>Manning {0}</SCAManning>
+  <SCAMan>Man {0}</SCAMan>
+  <SCADirecting>Directing fire at {0}</SCADirecting>
+  <SCADirect>Direct fire at {0}</SCADirect>
+  <SCASuitingUp>Suiting up at {0}</SCASuitingUp>
+  <SCASuitUp>Suit up at {0}</SCASuitUp>
+  <SCASwapping>Swapping outfits at {0}</SCASwapping>
+  <SCASwap>Swap outfits at {0}</SCASwap>
+  <SCAPickingUp>Picking up a weapon</SCAPickingUp>
+  <SCAPickUp>Pick up a weapon</SCAPickUp>
+  <SCAUnable>Unable to fight</SCAUnable>
+  <SCAWaitingContact>Waiting for contact</SCAWaitingContact>
+  <SCAHolding>Holding position</SCAHolding>
+  <SCAWatching>Watching the battlefield</SCAWatching>
+  <SCAContinueAction>Continue current action</SCAContinueAction>
+  <SCAHold>Hold position</SCAHold>
+  <SCAAssessing>Assessing the situation</SCAAssessing>
+  <SCAUnknownTarget>an unseen target</SCAUnknownTarget>
+  <SCATargetCell>the target position</SCATargetCell>
+  <SCADestinations>Destinations\n{0}</SCADestinations>
+  <SCAActionTarget>{0} · {1}</SCAActionTarget>
+  <SCAOneDestination>{0} (1 destination)</SCAOneDestination>
+  <SCAManyDestinations>{0} ({1} destinations)</SCAManyDestinations>
+  <SCAMoveTo>Move to {0}</SCAMoveTo>
+  <SCAAttackTarget>Attack {0} · {1}</SCAAttackTarget>
+  <SCAToDestination>{0} to {1}</SCAToDestination>
+  <SCACarryLabel>Carry</SCACarryLabel>
+  <SCACenterAction>{0}\nClick to center the camera.</SCACenterAction>
+  <SCAMelee>melee</SCAMelee>
+  <SCARanged>ranged</SCARanged>
+  <SCASelf>Self</SCASelf>
+  <SCAUnseen>Unseen target</SCAUnseen>
+  <SCAUseAbility>Use ability</SCAUseAbility>
+  <SCASwitchAmmo>Switch ammo</SCASwitchAmmo>
+  <SCAFieldTend>Field tend</SCAFieldTend>
+  <SCABeatFire>Beat out fire</SCABeatFire>
+  <SCAPickupWeapon>Pick up weapon</SCAPickupWeapon>
+  <SCAPickupInventory>Pick up to inventory</SCAPickupInventory>
+  <SCAManTurret>Man turret</SCAManTurret>
+  <SCATargetTurret>Target turret</SCATargetTurret>
+  <SCAWearApparel>Wear apparel</SCAWearApparel>
+  <SCASwapOutfit>Swap outfit</SCASwapOutfit>
+</LanguageData>

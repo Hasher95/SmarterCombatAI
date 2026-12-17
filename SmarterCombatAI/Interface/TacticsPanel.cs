@@ -27,7 +27,8 @@ namespace SmarterCombatAI.Interface
         private bool Compact => !debug && (TacticsPinWindow.Pinned || inspection.Control == TacticalControl.PausedDrafted);
 
         private static float SummaryHeight(bool compact) => compact ? CompactFooter + 42f : FooterTop + 30f;
-        private static readonly string[] ActionGroups = { "Attacks", "Moves", "Abilities" };
+        private static readonly string[] ActionGroups =
+            { "SCAAttacks".Translate(), "SCAMoves".Translate(), "SCAAbilities".Translate() };
         private readonly CombatInspection inspection = new CombatInspection();
         private readonly Dictionary<string, string> intentLabels = new Dictionary<string, string>();
         private readonly Dictionary<string, string> choiceLabels = new Dictionary<string, string>();
@@ -108,12 +109,12 @@ namespace SmarterCombatAI.Interface
             Color color;
             switch (inspection.Control)
             {
-                case TacticalControl.Active: label = "AI active"; color = Skin.Teal; break;
-                case TacticalControl.PausedDrafted: label = "Drafted"; color = Skin.Amber; break;
-                case TacticalControl.PlayerOrder: label = "Player order"; color = Skin.Amber; break;
-                case TacticalControl.Vanilla: label = "RimWorld AI"; color = Skin.Soft; break;
-                case TacticalControl.Downed: label = "Downed"; color = Skin.Soft; break;
-                default: label = "Out of combat"; color = Skin.Soft; break;
+                case TacticalControl.Active: label = "SCAActive".Translate(); color = Skin.Teal; break;
+                case TacticalControl.PausedDrafted: label = "SCADrafted".Translate(); color = Skin.Amber; break;
+                case TacticalControl.PlayerOrder: label = "SCAPlayerOrder".Translate(); color = Skin.Amber; break;
+                case TacticalControl.Vanilla: label = "SCAVanillaAI".Translate(); color = Skin.Soft; break;
+                case TacticalControl.Downed: label = "SCADowned".Translate(); color = Skin.Soft; break;
+                default: label = "SCAOutOfCombat".Translate(); color = Skin.Soft; break;
             }
             using (new TextBlock(TextAnchor.MiddleLeft, color))
                 Widgets.Label(new Rect(0f, 0f, 110f, 28f), label);
@@ -151,7 +152,7 @@ namespace SmarterCombatAI.Interface
             Widgets.DrawBoxSolid(new Rect(0f, divider, width, 1f), Skin.Track);
             if (Compact || !inspection.WinChance.HasValue)
             {
-                string text = inspection.ForecastSummary ?? inspection.ForecastStatus ?? "No forecast";
+                string text = inspection.ForecastSummary ?? inspection.ForecastStatus ?? "SCANoForecast".Translate();
                 var line = new Rect(0f, 91f, width, divider - 94f);
                 using (new TextBlock(GameFont.Small, TextAnchor.MiddleLeft, !Compact, Skin.Soft))
                     Widgets.Label(line, Compact ? text.Truncate(width, noteLabels) : text);
@@ -160,7 +161,7 @@ namespace SmarterCombatAI.Interface
             }
 
             using (new TextBlock(TextAnchor.MiddleLeft, Skin.Soft))
-                Widgets.Label(new Rect(0f, 90f, width, 24f), "Win estimate from this pawn’s view");
+                Widgets.Label(new Rect(0f, 90f, width, 24f), "SCAEstimate".Translate());
             if (inspection.Delta != null)
             {
                 using (new TextBlock(TextAnchor.MiddleRight, Skin.Soft))
@@ -175,23 +176,23 @@ namespace SmarterCombatAI.Interface
             Widgets.DrawBoxSolid(new Rect(0f, 146f, width * Mathf.Clamp01(inspection.WinChance.Value), 9f), Skin.Teal);
             Widgets.DrawBoxSolid(new Rect(width / 2f - 1f, 143f, 2f, 15f), Skin.Ink);
             TooltipHandler.TipRegion(new Rect(0f, 90f, width, 68f),
-                "Estimates depend on the selected pawn and can differ between pawns. Change is in percentage points for the team on the left. The center mark is 50%.");
+                "SCAEstimateHint".Translate());
         }
 
         private void DrawChoices(float width)
         {
             var header = new Rect(0f, ChoicesTop, width, 22f);
-            Widgets.Label(header, "Actions considered");
+            Widgets.Label(header, "SCAActionsConsidered".Translate());
             using (new TextBlock(TextAnchor.MiddleRight, Skin.Soft))
-                Widgets.Label(header, "AI preference");
-            TooltipHandler.TipRegion(header, "How strongly the model preferred each action before execution noise. This does not predict success.");
+                Widgets.Label(header, "SCAPreference".Translate());
+            TooltipHandler.TipRegion(header, "SCAPreferenceHint".Translate());
             var choices = inspection.Choices;
             float top = header.yMax;
             if (choices.Count == 0)
             {
                 using (new TextBlock(newColor: Skin.Soft))
                     Widgets.Label(new Rect(0f, top + 8f, width, 48f), inspection.Control == TacticalControl.Active
-                        ? "Waiting for a decision." : "No combat brain decision.");
+                        ? "SCAWaiting".Translate() : "SCANoDecision".Translate());
                 return;
             }
 
@@ -201,9 +202,12 @@ namespace SmarterCombatAI.Interface
                 var choice = choices[i];
                 float y = top + i * step;
                 var label = new Rect(0f, y, width - 164f, step);
+                string description = choice.Description;
+                if (choice.Options > 1)
+                    description = "SCAGroupedOptions".Translate(description, choice.Options);
                 using (new TextBlock(null, TextAnchor.MiddleLeft, false))
-                    Widgets.Label(label, choice.Label.Truncate(label.width, choiceLabels));
-                TooltipHandler.TipRegion(label, choice.Label);
+                    Widgets.Label(label, description.Truncate(label.width, choiceLabels));
+                TooltipHandler.TipRegion(label, description);
                 Skin.Bar(new Rect(width - 152f, y + step * 0.5f - 3f, 96f, 6f), choice.Probability, Skin.Soft);
                 using (new TextBlock(TextAnchor.MiddleRight))
                     Widgets.Label(new Rect(width - 54f, y, 54f, step), choice.Percent);
@@ -221,7 +225,7 @@ namespace SmarterCombatAI.Interface
                 string blocker = CompBrainPawn.OptInBlocker(displayed, SmarterCombatAIMod.Settings);
                 Widgets.DrawHighlightIfMouseover(optIn);
                 bool enabled = comp.OptIn;
-                Widgets.CheckboxLabeled(optIn, "Combat brain for this pawn", ref enabled, disabled: blocker != null);
+                Widgets.CheckboxLabeled(optIn, "SCAPawnToggle".Translate(), ref enabled, disabled: blocker != null);
                 if (enabled != comp.OptIn)
                 {
                     comp.ToggleOptIn();
@@ -229,8 +233,8 @@ namespace SmarterCombatAI.Interface
                 TooltipHandler.TipRegion(optIn, blocker ?? CompBrainPawn.OptInDescription);
             }
 
-            string action = debug ? "Hide details" : Compact ? "Show decision details"
-                : comp == null ? "Inspect targets, moves and abilities" : "Inspect actions";
+            string action = debug ? "SCAHideDetails".Translate() : Compact ? "SCAShowDetails".Translate()
+                : comp == null ? "SCAInspectTargets".Translate() : "SCAInspectActions".Translate();
             if (!Widgets.ButtonText(new Rect(width - buttonWidth, top, buttonWidth, 30f), action))
                 return;
             debug = !debug;
@@ -247,11 +251,11 @@ namespace SmarterCombatAI.Interface
         private void DrawDebug(float width, float viewportHeight)
         {
             InspectionActions actions = inspection.Actions;
-            Skin.Caption(new Rect(0f, DebugTop, 150f, 20f), "LEGAL ACTIONS");
+            Skin.Caption(new Rect(0f, DebugTop, 150f, 20f), "SCALegalActions".Translate());
             using (new TextBlock(GameFont.Tiny, TextAnchor.MiddleRight, newColor: Skin.Soft))
             {
-                string options = actions.CanContinue && actions.CanWait ? "Continue, Wait"
-                    : actions.CanContinue ? "Continue" : actions.CanWait ? "Wait" : "";
+                string options = actions.CanContinue && actions.CanWait ? "SCAContinueWait".Translate()
+                    : actions.CanContinue ? "SCAContinue".Translate() : actions.CanWait ? "SCAWait".Translate() : "";
                 Widgets.Label(new Rect(150f, DebugTop, width - 150f, 20f), options);
             }
             actionGroup = Skin.Segmented(new Rect(0f, DebugTop + 26f, width, RowHeight), ActionGroups, actionGroup);
@@ -260,7 +264,7 @@ namespace SmarterCombatAI.Interface
             if (rows.Count == 0)
             {
                 using (new TextBlock(newColor: Skin.Soft))
-                    Widgets.Label(new Rect(0f, DebugRowsTop, width, RowHeight), "No legal actions");
+                    Widgets.Label(new Rect(0f, DebugRowsTop, width, RowHeight), "SCANoLegalActions".Translate());
                 return;
             }
 

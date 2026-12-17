@@ -150,7 +150,7 @@ namespace SmarterCombatAI.Control
 
             var toggle = new Command_Toggle
             {
-                defaultLabel = "Combat brain",
+                defaultLabel = "SCACombatBrain".Translate(),
                 defaultDesc = OptInDescription,
                 icon = TexCommand.SquadAttack,
                 isActive = () => OptIn,
@@ -175,39 +175,23 @@ namespace SmarterCombatAI.Control
         }
 
         /// <summary>What the opt-in does, as its gizmo and the Tactics tab's checkbox tell it.</summary>
-        internal const string OptInDescription =
-            "Engage automatically when hostiles are on the map. Drafting restores manual control.";
+        internal static string OptInDescription =>
+            "SCAOptInHint".Translate();
 
         /// <summary>Why a colonist's opt-in cannot be changed now; null when it can.</summary>
         internal static string OptInBlocker(Pawn pawn, BrainSettings settings)
         {
             if (!settings.Enabled)
             {
-                return "The combat brain is off in the mod settings.";
+                return "SCABrainOff".Translate();
             }
 
             if (pawn.WorkTagIsDisabled(WorkTags.Violent))
             {
-                return "This pawn is incapable of violence.";
+                return "SCAIncapable".Translate();
             }
 
-            return settings.SeatColonists ? null : "Turn on Colonists in the mod settings.";
-        }
-    }
-
-    /// <summary>Gives every tracked combat race the brain comp once the defs have loaded.</summary>
-    [StaticConstructorOnStartup]
-    internal static class BrainCompInjector
-    {
-        static BrainCompInjector()
-        {
-            foreach (ThingDef def in DefDatabase<ThingDef>.AllDefsListForReading)
-            {
-                if (Coverage.TrackedRace(def) && !def.HasComp(typeof(CompBrainPawn)))
-                {
-                    def.comps.Add(new CompProperties_BrainPawn());
-                }
-            }
+            return settings.SeatColonists ? null : "SCAColonistsOff".Translate().ToString();
         }
     }
 }

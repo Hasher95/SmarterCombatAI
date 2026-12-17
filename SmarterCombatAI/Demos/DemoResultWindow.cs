@@ -14,7 +14,12 @@ namespace SmarterCombatAI.Demos
         private const float CardHeight = 104f;
         private const float RowHeight = 32f;
         private const float ColumnGap = 12f;
-        private static readonly string[] Columns = { "Fighter", "Side", "State", "Kills", "Damage dealt", "Damage taken" };
+        private static readonly string[] Columns =
+        {
+            "SCADemoFighter".Translate(), "SCADemoSide".Translate(), "SCADemoState".Translate(),
+            "SCADemoKills".Translate(), "SCADemoDamageDealt".Translate(), "SCADemoDamageTaken".Translate(),
+        };
+
         private readonly string rematch;
         private readonly Dictionary<string, string> truncated = new Dictionary<string, string>();
         private readonly DemoReport report;
@@ -23,7 +28,7 @@ namespace SmarterCombatAI.Demos
         private DemoResultWindow(DemoReport report)
         {
             this.report = report;
-            rematch = "Rematch  ·  Seed " + report.Options.Seed;
+            rematch = "SCADemoRematch".Translate(report.Options.Seed);
             doCloseX = true;
             draggable = true;
             preventCameraMotion = false;
@@ -83,17 +88,21 @@ namespace SmarterCombatAI.Demos
 
             Widgets.DrawBoxSolid(new Rect(0f, footer, area.width, 1f), Skin.Track);
             float top = footer + 18f;
-            if (Button(new Rect(0f, top, 140f, 38f), "View battlefield", "Close this report and keep the match loaded."))
+            if (Button(new Rect(0f, top, 140f, 38f),
+                "SCADemoView".Translate(), "SCADemoViewHint".Translate()))
                 Close();
-            if (Button(new Rect(148f, top, 116f, 38f), "Edit setup", "Open Demo Scenes over the current battlefield."))
+            if (Button(new Rect(148f, top, 116f, 38f),
+                "SCADemoEdit".Translate(), "SCADemoEditHint".Translate()))
                 DemoMenu.Open();
-            if (Button(new Rect(272f, top, 112f, 38f), "End demo", "Unload this match and return to Demo Scenes."))
+            if (Button(new Rect(272f, top, 112f, 38f),
+                "SCADemoEnd".Translate(), "SCADemoEndHint".Translate()))
                 DemoMatch.ExitToBrowser();
             DemoOptions played = report.Options;
-            if (Button(new Rect(area.width - 407f, top - 3f, 155f, 44f), "Play next seed", "Use the same setup with the next seed."))
+            if (Button(new Rect(area.width - 407f, top - 3f, 155f, 44f),
+                "SCADemoNextSeed".Translate(), "SCADemoNextSeedHint".Translate()))
                 Launch(played with { Seed = unchecked(played.Seed + 1) });
             var replay = new Rect(area.width - 244f, top - 3f, 244f, 44f);
-            if (Button(replay, rematch, "Replay this setup with the same seed."))
+            if (Button(replay, rematch, "SCADemoRematchHint".Translate()))
                 Launch(played);
             Widgets.DrawBoxSolid(new Rect(replay.x + 3f, replay.yMax - 3f, replay.width - 6f, 3f), Skin.Teal);
         }
@@ -133,7 +142,7 @@ namespace SmarterCombatAI.Demos
         private void Row(float y, float width, SideReport side, FighterLine fighter)
         {
             Color color = fighter == null ? Skin.Soft : Color.white;
-            string team = side == report.Attackers ? "Attacker" : "Defender";
+            string team = side == report.Attackers ? "SCADemoAttacker".Translate() : "SCADemoDefender".Translate();
             Cell(new Rect(12f, y, width - 620f, RowHeight), fighter?.Name ?? Columns[0], color);
             Cell(new Rect(width - 596f, y, 104f, RowHeight), side == null ? Columns[1] : team, side?.Color ?? color);
             Cell(new Rect(width - 484f, y, 108f, RowHeight), fighter?.State ?? Columns[2], color);

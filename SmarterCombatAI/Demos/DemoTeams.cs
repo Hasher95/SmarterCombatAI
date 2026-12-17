@@ -11,74 +11,74 @@ namespace SmarterCombatAI.Demos
     internal static class DemoTeams
     {
         private const int MaxManhunters = 24;
-        private static readonly Kit[] Duel = { new Kit("Rifleman", "Gun_BoltActionRifle") };
+        private static readonly Kit[] Duel = { new Kit("SCADemoNameRifleman", "Gun_BoltActionRifle") };
         private static readonly Kit[] Crossfire =
         {
-            new Kit("Rifleman", "Gun_AssaultRifle"),
-            new Kit("Flanker", "Gun_HeavySMG"),
+            new Kit("SCADemoNameRifleman", "Gun_AssaultRifle"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG"),
         };
         private static readonly Kit[] Raiders =
         {
-            new Kit("Gunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Gunner", "Gun_LMG", "Apparel_FlakVest"),
-            new Kit("Breacher", "Weapon_GrenadeFrag", "Apparel_FlakVest"),
-            new Kit("Grenadier", "Weapon_GrenadeFrag"),
-            new Kit("Shield-bearer", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
-            new Kit("Shield-bearer", "MeleeWeapon_LongSword", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
-            new Kit("Rifleman", "Gun_BoltActionRifle"),
-            new Kit("Flanker", "Gun_HeavySMG", utility: "Apparel_SmokepopBelt"),
+            new Kit("SCADemoNameGunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGunner", "Gun_LMG", "Apparel_FlakVest"),
+            new Kit("SCADemoNameBreacher", "Weapon_GrenadeFrag", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGrenadier", "Weapon_GrenadeFrag"),
+            new Kit("SCADemoNameShieldBearer", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameShieldBearer", "MeleeWeapon_LongSword", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameRifleman", "Gun_BoltActionRifle"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG", utility: "Apparel_SmokepopBelt"),
         };
         private static readonly Kit[] Garrison =
         {
-            new Kit("Marksman", "Gun_SniperRifle", "Apparel_FlakVest"),
-            new Kit("Gunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Gunner", "Gun_LMG", "Apparel_FlakVest"),
-            new Kit("Flanker", "Gun_HeavySMG"),
-            new Kit("Shotgunner", "Gun_ChainShotgun", "Apparel_FlakVest"),
-            new Kit("Guard", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameMarksman", "Gun_SniperRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGunner", "Gun_LMG", "Apparel_FlakVest"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG"),
+            new Kit("SCADemoNameShotgunner", "Gun_ChainShotgun", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGuard", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
         };
         private static readonly Kit[] PowerGridRaiders =
         {
-            new Kit("Gunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Rifleman", "Gun_BoltActionRifle", "Apparel_FlakVest"),
-            new Kit("Shotgunner", "Gun_PumpShotgun", "Apparel_FlakVest"),
-            new Kit("Slasher", "MeleeWeapon_Gladius", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
-            new Kit("Grenadier", "Weapon_GrenadeFrag", "Apparel_FlakVest"),
-            new Kit("Flanker", "Gun_Revolver", utility: "Apparel_SmokepopBelt"),
+            new Kit("SCADemoNameGunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameRifleman", "Gun_BoltActionRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameShotgunner", "Gun_PumpShotgun", "Apparel_FlakVest"),
+            new Kit("SCADemoNameSlasher", "MeleeWeapon_Gladius", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameGrenadier", "Weapon_GrenadeFrag", "Apparel_FlakVest"),
+            new Kit("SCADemoNameFlanker", "Gun_Revolver", utility: "Apparel_SmokepopBelt"),
         };
         private static readonly Kit[] PowerGridGarrison =
         {
-            new Kit("Guard", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Marksman", "Gun_BoltActionRifle", "Apparel_FlakVest"),
-            new Kit("Shotgunner", "Gun_PumpShotgun", "Apparel_FlakVest"),
-            new Kit("Flanker", "Gun_HeavySMG"),
-            new Kit("Guard", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Marksman", "Gun_BoltActionRifle"),
+            new Kit("SCADemoNameGuard", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameMarksman", "Gun_BoltActionRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameShotgunner", "Gun_PumpShotgun", "Apparel_FlakVest"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG"),
+            new Kit("SCADemoNameGuard", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameMarksman", "Gun_BoltActionRifle"),
         };
         private static readonly Kit[] MechGarrison =
         {
-            new Kit("EMP specialist", "Weapon_GrenadeEMP", "Apparel_FlakVest"),
-            new Kit("Gunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
-            new Kit("Gunner", "Gun_LMG", "Apparel_FlakVest"),
-            new Kit("Marksman", "Gun_ChargeLance", "Apparel_FlakVest"),
-            new Kit("Shotgunner", "Gun_ChainShotgun", "Apparel_FlakVest"),
-            new Kit("Flanker", "Gun_HeavySMG", utility: "Apparel_SmokepopBelt"),
+            new Kit("SCADemoNameEMPSpecialist", "Weapon_GrenadeEMP", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGunner", "Gun_AssaultRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGunner", "Gun_LMG", "Apparel_FlakVest"),
+            new Kit("SCADemoNameMarksman", "Gun_ChargeLance", "Apparel_FlakVest"),
+            new Kit("SCADemoNameShotgunner", "Gun_ChainShotgun", "Apparel_FlakVest"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG", utility: "Apparel_SmokepopBelt"),
         };
         private static readonly Kit[] DropRaiders =
         {
-            new Kit("Point", "Gun_PumpShotgun", "Apparel_FlakVest", "Apparel_SmokepopBelt"),
-            new Kit("Breacher", "Gun_ChainShotgun"),
-            new Kit("Flanker", "Gun_HeavySMG", "Apparel_FlakVest"),
-            new Kit("Shield-bearer", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
-            new Kit("Rear guard", "Gun_MachinePistol"),
+            new Kit("SCADemoNamePoint", "Gun_PumpShotgun", "Apparel_FlakVest", "Apparel_SmokepopBelt"),
+            new Kit("SCADemoNameBreacher", "Gun_ChainShotgun"),
+            new Kit("SCADemoNameFlanker", "Gun_HeavySMG", "Apparel_FlakVest"),
+            new Kit("SCADemoNameShieldBearer", "MeleeWeapon_Mace", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameRearGuard", "Gun_MachinePistol"),
         };
         private static readonly Kit[] InteriorGuards =
         {
-            new Kit("Guard", "Gun_PumpShotgun", "Apparel_FlakVest"),
-            new Kit("Guard", "Gun_HeavySMG", "Apparel_FlakVest", "Apparel_SmokepopBelt"),
-            new Kit("Brawler", "MeleeWeapon_LongSword", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
-            new Kit("Guard", "Gun_MachinePistol"),
-            new Kit("Guard", "Gun_ChainShotgun"),
+            new Kit("SCADemoNameGuard", "Gun_PumpShotgun", "Apparel_FlakVest"),
+            new Kit("SCADemoNameGuard", "Gun_HeavySMG", "Apparel_FlakVest", "Apparel_SmokepopBelt"),
+            new Kit("SCADemoNameBrawler", "MeleeWeapon_LongSword", "Apparel_PlateArmor", "Apparel_ShieldBelt"),
+            new Kit("SCADemoNameGuard", "Gun_MachinePistol"),
+            new Kit("SCADemoNameGuard", "Gun_ChainShotgun"),
         };
         private static readonly Kit[] Mechs =
         {
@@ -87,17 +87,17 @@ namespace SmarterCombatAI.Demos
         };
         private static readonly Kit[] MechanitorsA =
         {
-            new Kit("Mechanitor", "Gun_ChargeRifle", "Apparel_FlakVest"),
-            new Kit("Rifleman", "Gun_AssaultRifle"),
-            new Kit("Guard", "Gun_HeavySMG"),
+            new Kit("SCADemoNameMechanitor", "Gun_ChargeRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameRifleman", "Gun_AssaultRifle"),
+            new Kit("SCADemoNameGuard", "Gun_HeavySMG"),
             Kit.Mech("Mech_Militor"),
             Kit.Mech("Mech_Scyther"),
         };
         private static readonly Kit[] MechanitorsD =
         {
-            new Kit("Mechanitor", "Gun_ChargeRifle", "Apparel_FlakVest"),
-            new Kit("Rifleman", "Gun_AssaultRifle"),
-            new Kit("Guard", "Gun_PumpShotgun"),
+            new Kit("SCADemoNameMechanitor", "Gun_ChargeRifle", "Apparel_FlakVest"),
+            new Kit("SCADemoNameRifleman", "Gun_AssaultRifle"),
+            new Kit("SCADemoNameGuard", "Gun_PumpShotgun"),
             Kit.Mech("Mech_Militor"),
             Kit.Mech("Mech_Lancer"),
         };
@@ -192,7 +192,7 @@ namespace SmarterCombatAI.Demos
             }
             else if (arena == DemoArena.MechAssault && attacks && faction == Faction.OfPlayer)
             {
-                var kit = new Kit("Mechanitor", "Gun_Revolver", "Apparel_MechlordSuit");
+                var kit = new Kit("SCADemoNameMechanitor", "Gun_Revolver", "Apparel_MechlordSuit");
                 Pawn overseer = MakePawn(kit, faction, map, color, team.Count, random: false);
                 Wear(overseer, "Apparel_IntegratorHeadset", color);
                 IntVec3 cell = map.Center + SpawnOffset(arena, attacks, team.Count, team.Count + 1);
@@ -400,7 +400,7 @@ namespace SmarterCombatAI.Demos
             if (mech)
                 return pawn;
 
-            pawn.Name = new NameSingle(kit.Role + " " + (index + 1));
+            pawn.Name = new NameSingle(kit.NameKey.Translate(index + 1));
             pawn.skills.GetSkill(SkillDefOf.Shooting).Level = random ? Rand.RangeInclusive(5, 17) : 10;
             pawn.skills.GetSkill(SkillDefOf.Melee).Level = random ? Rand.RangeInclusive(5, 17) : 10;
             ThingDef weapon = ThingDef.Named(kit.Weapon);
@@ -478,7 +478,7 @@ namespace SmarterCombatAI.Demos
                 };
                 string psycast = ModsConfig.RoyaltyActive && Rand.Chance(0.45f) ? Psycasts.RandomElement() : null;
                 string gene = ModsConfig.BiotechActive && Rand.Chance(0.55f) ? Genes.RandomElement() : null;
-                roster[i] = new Kit(melee ? "Brawler" : "Gunner", weapon, armor, utility, psycast, gene);
+                roster[i] = new Kit(melee ? "SCADemoNameBrawler" : "SCADemoNameGunner", weapon, armor, utility, psycast, gene);
             }
             return roster;
         }
@@ -516,10 +516,10 @@ namespace SmarterCombatAI.Demos
 
         private readonly struct Kit
         {
-            internal Kit(string role, string weapon, string armor = null, string utility = null,
+            internal Kit(string nameKey, string weapon, string armor = null, string utility = null,
                 string psycast = null, string gene = null, string mechKind = null)
             {
-                Role = role;
+                NameKey = nameKey;
                 Weapon = weapon;
                 Armor = armor;
                 Utility = utility;
@@ -529,7 +529,7 @@ namespace SmarterCombatAI.Demos
             }
 
             internal static Kit Mech(string kind) => new Kit(null, null, mechKind: kind);
-            internal string Role { get; }
+            internal string NameKey { get; }
             internal string Weapon { get; }
             internal string Armor { get; }
             internal string Utility { get; }

@@ -13,7 +13,13 @@ namespace SmarterCombatAI.Demos
         {
             Name = pawn.LabelShortCap;
             Standing = DemoMatch.IsStanding(pawn);
-            State = pawn.Dead ? "Dead" : pawn.Downed ? "Downed" : Standing ? "Standing" : "Gone";
+            State = pawn switch
+            {
+                { Dead: true } => "SCADead".Translate(),
+                { Downed: true } => "SCADowned".Translate(),
+                _ when Standing => "SCADemoStanding".Translate(),
+                _ => "SCADemoGone".Translate(),
+            };
             Kills = Record(pawn, RecordDefOf.Kills);
             Downs = Record(pawn, RecordDefOf.PawnsDowned);
             Shots = Record(pawn, RecordDefOf.ShotsFired);
@@ -45,7 +51,7 @@ namespace SmarterCombatAI.Demos
     {
         internal SideReport(string label, DemoController controller, Color color, IReadOnlyList<Pawn> pawns)
         {
-            Label = label + "   /   " + DemoHud.ControllerLabel(controller);
+            Label = "SCADemoSideController".Translate(label, DemoHud.ControllerLabel(controller));
             Color = color;
             int standing = 0, kills = 0, downs = 0, shots = 0, dealt = 0, taken = 0;
             var fighters = new List<FighterLine>(pawns.Count);
@@ -64,12 +70,16 @@ namespace SmarterCombatAI.Demos
 
             fighters.Sort((a, b) => b.Dealt != a.Dealt ? b.Dealt.CompareTo(a.Dealt) : b.Kills.CompareTo(a.Kills));
             Fighters = fighters;
-            Tally = standing + " of " + pawns.Count + " standing";
+            Tally = "SCADemoTally".Translate(standing, pawns.Count);
             Totals = new[] { kills.ToString(), downs.ToString(), dealt.ToString(), taken.ToString(), shots.ToString() };
         }
 
         /// <summary>The headings of <see cref="Totals"/>, in order.</summary>
-        internal static readonly string[] TotalLabels = { "Kills", "Downs", "Dealt", "Taken", "Shots" };
+        internal static readonly string[] TotalLabels =
+        {
+            "SCADemoKills".Translate(), "SCADemoDowns".Translate(), "SCADemoDealt".Translate(),
+            "SCADemoTaken".Translate(), "SCADemoShots".Translate(),
+        };
 
         internal string Label { get; }
         internal Color Color { get; }
@@ -86,14 +96,29 @@ namespace SmarterCombatAI.Demos
             Scene = match.Scene;
             Options = match.Options;
             Outcome = outcome;
-            Headline = DemoVerdict.Headline(outcome);
+            Headline = outcome switch
+            {
+                DemoOutcome.AttackersWin => "SCADemoAttackersWin".Translate(),
+                DemoOutcome.DefendersWin => "SCADemoDefendersWin".Translate(),
+                DemoOutcome.AttackersRetreated => "SCADemoAttackersFled".Translate(),
+                DemoOutcome.DefendersRetreated => "SCADemoDefendersFled".Translate(),
+                DemoOutcome.Draw => "SCADemoDraw".Translate(),
+                DemoOutcome.TimeLimit => "SCADemoTimeLimit".Translate(),
+                _ => "SCADemoStopped".Translate(),
+            };
             Failure = failure;
             BrainResult brain = DemoVerdict.Brain(outcome, Options.Attackers == DemoController.Sca, Options.Defenders == DemoController.Sca);
-            string verdict = brain == BrainResult.None ? "" : brain == BrainResult.Won ? "Brain won  ·  " : "Brain lost  ·  ";
-            Meta = verdict + Scene.Title + "  ·  Seed " + Options.Seed + (Options.UsesSca ? "  ·  " + Options.Tier : "") + "  ·  "
-                   + DemoHud.Clock(match.ElapsedTicks) + " / " + DemoHud.Clock(match.TimeLimitTicks);
+            var details = new List<string>();
+            if (brain != BrainResult.None)
+                details.Add(brain == BrainResult.Won ? "SCADemoBrainWon".Translate() : "SCADemoBrainLost".Translate());
+            details.Add(Scene.Title);
+            details.Add("SCADemoSeed".Translate(Options.Seed));
+            if (Options.UsesSca)
+                details.Add(DemoHud.TierLabel(Options.Tier));
+            details.Add(DemoHud.Clock(match.ElapsedTicks) + " / " + DemoHud.Clock(match.TimeLimitTicks));
+            Meta = string.Join("  ·  ", details);
             Attackers = new SideReport(match.AttackerLabel, Options.Attackers, DemoScene.AttackerColor, match.Attackers);
-            Defenders = new SideReport("Defenders", Options.Defenders, DemoScene.DefenderColor, match.Defenders);
+            Defenders = new SideReport("SCADefenders".Translate(), Options.Defenders, DemoScene.DefenderColor, match.Defenders);
         }
 
         internal DemoScene Scene { get; }

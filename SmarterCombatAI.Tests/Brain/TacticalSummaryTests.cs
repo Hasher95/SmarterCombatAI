@@ -34,14 +34,18 @@ namespace SmarterCombatAI.Tests.Brain
             summary.Add("Wall", 0.2f, move: true);
             summary.Add("Shoot", 0.1f, move: false);
             Assert.Equal(3, summary.Count);
-            Assert.Equal("Wall (2 options)", summary[0].Label);
+            Assert.Equal("Wall", summary[0].Description);
+            Assert.Equal(2, summary[0].Options);
+            Assert.Equal(1, summary[1].Options);
+            Assert.Equal(1, summary[2].Options);
             Assert.Equal("60%", summary[0].Percent);
             Assert.Equal("30%", summary[1].Percent);
             Assert.Equal("10%", summary[2].Percent);
             summary.Clear();
             summary.Add("Wall", 0.5f, move: true);
             Assert.Equal(1, summary.Count);
-            Assert.Equal("Wall", summary[0].Label);
+            Assert.Equal("Wall", summary[0].Description);
+            Assert.Equal(1, summary[0].Options);
         }
     }
 }

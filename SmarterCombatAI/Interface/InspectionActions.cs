@@ -82,7 +82,9 @@ namespace SmarterCombatAI.Interface
             }
 
             string verb = UsableLabel(usable);
-            string detail = destinations.Count == 0 ? null : "Destinations\n" + string.Join(", ", destinations);
+            string detail = null;
+            if (destinations.Count > 0)
+                detail = "SCADestinations".Translate(string.Join(", ", destinations));
             int targetOffset = layout.AbilityTarget1Offset + row * layout.AbilityTarget1Size;
             for (int i = 0; i < layout.AbilityTarget1Size; i++)
             {
@@ -92,10 +94,12 @@ namespace SmarterCombatAI.Interface
                 }
 
                 LocalTargetInfo target = frame.Target(slot.Family, slot.Row);
-                string label = verb + " · " + TargetLabel(target, frame.Pawn);
+                string label = "SCAActionTarget".Translate(verb, TargetLabel(target, frame.Pawn));
                 if (destinations.Count > 0)
                 {
-                    label += " (" + destinations.Count + (destinations.Count == 1 ? " destination)" : " destinations)");
+                    label = destinations.Count == 1
+                        ? "SCAOneDestination".Translate(label)
+                        : "SCAManyDestinations".Translate(label, destinations.Count);
                 }
 
                 Abilities.Add(new ActionRow(label, target, detail));
@@ -111,16 +115,16 @@ namespace SmarterCombatAI.Interface
         {
             switch (decision.Kind)
             {
-                case ActionKind.Continue: return "Continue";
-                case ActionKind.Idle: return "Wait";
-                case ActionKind.Move: return "Move to " + TargetLabel(decision.Cell, pawn);
+                case ActionKind.Continue: return "SCAContinue".Translate();
+                case ActionKind.Idle: return "SCAWait".Translate();
+                case ActionKind.Move: return "SCAMoveTo".Translate(TargetLabel(decision.Cell, pawn));
                 case ActionKind.Attack:
-                    string weapon = decision.Verb?.verbProps.IsMeleeAttack == true ? "melee"
-                        : decision.Verb?.EquipmentSource?.LabelShort ?? "ranged";
-                    return "Attack " + TargetLabel(decision.Target, pawn) + " · " + weapon;
+                    string weapon = decision.Verb?.verbProps.IsMeleeAttack == true ? "SCAMelee".Translate()
+                        : decision.Verb?.EquipmentSource?.LabelShort ?? "SCARanged".Translate();
+                    return "SCAAttackTarget".Translate(TargetLabel(decision.Target, pawn), weapon);
                 case ActionKind.UseAbility:
-                    string label = UsableLabel(decision.Usable) + " · " + TargetLabel(decision.Target, pawn);
-                    return decision.Destination.IsValid ? label + " to " + TargetLabel(decision.Destination, pawn) : label;
+                    string label = "SCAActionTarget".Translate(UsableLabel(decision.Usable), TargetLabel(decision.Target, pawn));
+                    return decision.Destination.IsValid ? "SCAToDestination".Translate(label, TargetLabel(decision.Destination, pawn)) : label;
                 default: return decision.Kind.ToString();
             }
         }
@@ -135,34 +139,36 @@ namespace SmarterCombatAI.Interface
         {
             if (target.Thing == pawn)
             {
-                return "Self";
+                return "SCASelf".Translate();
             }
 
             if (!IsVisible(target, pawn.Map))
             {
-                return "Unseen target";
+                return "SCAUnseen".Translate();
             }
 
-            return target.HasThing ? target.Thing.LabelShortCap.ToString() : "(" + target.Cell.x + ", " + target.Cell.z + ")";
+            return target.HasThing ? target.Thing.LabelShortCap.ToString() : $"({target.Cell.x}, {target.Cell.z})";
         }
 
         private static string UsableLabel(BrainUsable usable)
         {
             switch (usable.Kind)
             {
-                case UsableKind.Ability: return usable.Ability?.def?.LabelCap.ToString() ?? "Use ability";
-                case UsableKind.Pack: return "Use " + (usable.Verb?.EquipmentSource?.LabelShort ?? "pack");
-                case UsableKind.Drug: return "Take " + (usable.Drug?.label ?? "drug");
-                case UsableKind.SwitchAmmo: return "Switch ammo";
-                case UsableKind.FieldTend: return "Field tend";
-                case UsableKind.BeatFire: return "Beat out fire";
-                case UsableKind.SwitchWeapon: return "Equip " + (usable.Weapon?.LabelShort ?? "weapon");
-                case UsableKind.Pickup: return "Pick up weapon";
-                case UsableKind.PickupToInventory: return "Pick up to inventory";
-                case UsableKind.ManTurret: return "Man turret";
-                case UsableKind.TargetTurret: return "Target turret";
-                case UsableKind.WearApparel: return "Wear apparel";
-                case UsableKind.UseOutfitStand: return "Swap outfit";
+                case UsableKind.Ability: return usable.Ability?.def?.LabelCap.ToString() ?? "SCAUseAbility".Translate();
+                case UsableKind.Pack: return "SCAUse".Translate(usable.Verb?.EquipmentSource?.LabelShort ?? "SCAUtilityPack".Translate());
+                case UsableKind.Drug: return "SCATake".Translate(usable.Drug?.label ?? "SCACombatDrug".Translate());
+                case UsableKind.Reload: return "SCAReload".Translate();
+                case UsableKind.Carry: return "SCACarryLabel".Translate();
+                case UsableKind.SwitchAmmo: return "SCASwitchAmmo".Translate();
+                case UsableKind.FieldTend: return "SCAFieldTend".Translate();
+                case UsableKind.BeatFire: return "SCABeatFire".Translate();
+                case UsableKind.SwitchWeapon: return "SCAEquip".Translate(usable.Weapon?.LabelShort ?? "SCAWeapon".Translate());
+                case UsableKind.Pickup: return "SCAPickupWeapon".Translate();
+                case UsableKind.PickupToInventory: return "SCAPickupInventory".Translate();
+                case UsableKind.ManTurret: return "SCAManTurret".Translate();
+                case UsableKind.TargetTurret: return "SCATargetTurret".Translate();
+                case UsableKind.WearApparel: return "SCAWearApparel".Translate();
+                case UsableKind.UseOutfitStand: return "SCASwapOutfit".Translate();
                 default: return usable.Kind.ToString();
             }
         }
@@ -174,7 +180,8 @@ namespace SmarterCombatAI.Interface
                 Label = label;
                 Target = target;
                 Detail = detail;
-                Tooltip = label + "\nClick to center the camera." + (detail == null ? "" : "\n" + detail);
+                string tip = "SCACenterAction".Translate(label);
+                Tooltip = detail == null ? tip : $"{tip}\n{detail}";
             }
 
             public string Label { get; }

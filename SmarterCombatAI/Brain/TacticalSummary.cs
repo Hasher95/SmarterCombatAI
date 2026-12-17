@@ -8,7 +8,6 @@ namespace SmarterCombatAI.Brain
     {
         internal readonly record struct Choice(string Description, bool Move, int Options, float Probability)
         {
-            internal string Label { get; } = Options == 1 ? Description : Description + " (" + Options + " options)";
             internal string Percent { get; } = TacticalSummary.Percent(Probability);
         }
 

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <SCANoPredictor>No win predictor available for this model.</SCANoPredictor>
+  <SCAForecastUnavailable>Win estimate unavailable.</SCAForecastUnavailable>
+  <SCAOurSide>This side</SCAOurSide>
+  <SCAOpposition>Opposition</SCAOpposition>
+  <SCAMachineTier>Machine (Unshackled)</SCAMachineTier>
+  <SCARookie>Rookie</SCARookie>
+  <SCAVeteran>Veteran</SCAVeteran>
+  <SCAStandard>Standard</SCAStandard>
+  <SCACannotFight>This pawn is unable to fight.</SCACannotFight>
+  <SCADemoEnded>Demo ended.</SCADemoEnded>
+  <SCANoThreats>No active threats.</SCANoThreats>
+  <SCAUndraft>Undraft to resume the combat brain.</SCAUndraft>
+  <SCADead>Dead</SCADead>
+  <SCAResumeAfterOrder>Resumes after the current order.</SCAResumeAfterOrder>
+  <SCADormant>Dormant. Stays with RimWorld's AI until awakened.</SCADormant>
+  <SCAWaitingLocal>Waiting with RimWorld's AI until enemies engage its camp or squad.</SCAWaitingLocal>
+  <SCAWaitingHostiles>Waiting for hostiles.</SCAWaitingHostiles>
+  <SCAWaitingDuty>Ready. The brain takes over when this pawn fights under a combat duty.</SCAWaitingDuty>
+  <SCADutyVanilla>Its current duty stays with RimWorld's AI.</SCADutyVanilla>
+  <SCAWaitingControl>Waiting for the brain to take this pawn.</SCAWaitingControl>
+  <SCANoFaction>Prisoners and pawns without a faction stay with RimWorld's AI.</SCANoFaction>
+  <SCADemoVanilla>This demo leaves this side to RimWorld's AI.</SCADemoVanilla>
+  <SCAMechsOff>Turn on Mechs in the mod settings.</SCAMechsOff>
+  <SCAMechWorkMode>Switch from {0} to {1} for automatic combat.</SCAMechWorkMode>
+  <SCARaidersOff>Turn on Raiders in the mod settings.</SCARaidersOff>
+  <SCAAlliesOff>Turn on Allies in the mod settings.</SCAAlliesOff>
+  <SCAPawnOff>This pawn's Combat brain toggle is off.</SCAPawnOff>
+  <SCAAttackerTier>Attacker / {0}</SCAAttackerTier>
+  <SCADefenderTier>Defender / {0}</SCADefenderTier>
+  <SCASkillTier>{0} ({1})</SCASkillTier>
+  <SCAPawnEstimate>Pawn estimate {0} / {1}</SCAPawnEstimate>
+  <SCAEstimateGain>▲ +{0} pp</SCAEstimateGain>
+  <SCAEstimateLoss>▼ −{0} pp</SCAEstimateLoss>
+  <SCAOutsideCoverage>The model does not support {0}.</SCAOutsideCoverage>
+  <SCAFightGap>This fight includes a combatant outside model coverage ({0}).</SCAFightGap>
+  <SCAGapNotAdult>a pawn that is not an adult</SCAGapNotAdult>
+  <SCAGapMutant>mutant {0}</SCAGapMutant>
+  <SCAGapHumanlike>humanlike race {0}</SCAGapHumanlike>
+  <SCAGapMechanoid>mechanoid {0}</SCAGapMechanoid>
+  <SCAGapEntity>entity {0}</SCAGapEntity>
+  <SCAGapInsect>insect {0}</SCAGapInsect>
+  <SCAGapAnimal>animal {0}</SCAGapAnimal>
+  <SCAGapRace>race {0}</SCAGapRace>
+  <SCAUnsupportedTree>This pawn uses a job tree without a combat brain hook.</SCAUnsupportedTree>
+</LanguageData>

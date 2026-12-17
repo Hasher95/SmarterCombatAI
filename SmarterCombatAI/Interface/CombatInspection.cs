@@ -129,8 +129,9 @@ namespace SmarterCombatAI.Interface
                     Choices.Clear();
                 Intent = TacticalLabels.Intent(pawn, state, Control, now, out string equipment);
                 IntentTip = equipment == null ? Intent : Intent + "\n" + equipment;
-                string role = side == DemoSide.Attackers ? "Attacker   /   " : side == DemoSide.Defenders ? "Defender   /   " : "";
-                Tier = role + TierLabel(pawn);
+                Tier = TierLabel(pawn);
+                if (side.HasValue)
+                    Tier = (side == DemoSide.Attackers ? "SCAAttackerTier" : "SCADefenderTier").Translate(Tier);
             }
 
             bool liveDecisionFrame = Control == TacticalControl.Active && BrainDirector.Instance?.Source is ModelDecisionSource;
@@ -148,7 +149,7 @@ namespace SmarterCombatAI.Interface
             EnsurePredictor();
             if (predictor == null && !showDebug)
             {
-                ReadForecast(null, "No win predictor available for this model.");
+                ReadForecast(null, "SCANoPredictor".Translate());
                 return;
             }
 
@@ -191,31 +192,31 @@ namespace SmarterCombatAI.Interface
             EnsurePredictor();
             if (predictor == null)
             {
-                ForecastStatus = "No win predictor available for this model.";
+                ForecastStatus = "SCANoPredictor".Translate();
                 return;
             }
 
             float probability = predictor.Estimate(frame.Buffers.Features, frame.Buffers.TokenMask);
             if (!float.IsFinite(probability))
             {
-                ForecastStatus = "Win estimate unavailable.";
+                ForecastStatus = "SCAForecastUnavailable".Translate();
                 return;
             }
 
             float left = TacticalSummary.LeftChance(probability, side);
             float right = side == DemoSide.Defenders ? probability : 1f - probability;
             WinChance = left;
-            string team = side.HasValue ? "Attackers" : pawn.Faction?.Name ?? "This side";
-            string opponent = side.HasValue ? "Defenders" : "Opposition";
-            LeftLabel = team + "   " + TacticalSummary.Percent(left);
-            RightLabel = TacticalSummary.Percent(right) + "   " + opponent;
-            ForecastSummary = "Pawn estimate    " + LeftLabel + "    /    " + RightLabel;
+            string team = side.HasValue ? "SCAAttackers".Translate() : pawn.Faction?.Name ?? "SCAOurSide".Translate();
+            string opponent = side.HasValue ? "SCADefenders".Translate() : "SCAOpposition".Translate();
+            LeftLabel = $"{team}   {TacticalSummary.Percent(left)}";
+            RightLabel = $"{TacticalSummary.Percent(right)}   {opponent}";
+            ForecastSummary = "SCAPawnEstimate".Translate(LeftLabel, RightLabel);
             int percent = Mathf.RoundToInt(left * 100f);
             if (previous.HasValue)
             {
                 int shift = percent - Mathf.RoundToInt(previous.Value * 100f);
                 if (Math.Abs(shift) >= 3)
-                    Delta = shift > 0 ? "▲ +" + shift + " pp" : "▼ −" + -shift + " pp";
+                    Delta = (shift > 0 ? "SCAEstimateGain" : "SCAEstimateLoss").Translate(Math.Abs(shift));
             }
         }
 
@@ -262,32 +263,32 @@ namespace SmarterCombatAI.Interface
         private static string TierLabel(Pawn selected)
         {
             if (selected.RaceProps.IsMechanoid)
-                return "Machine (Unshackled)";
+                return "SCAMachineTier".Translate();
 
             TierPreset preset = (BrainControl.IsControlled(selected) ? BrainControl.StateOf(selected).Tier
                 : BrainControl.Tier(selected)).Preset;
             if (preset == TierPreset.Unshackled || !BrainControl.Settings.ScaleHumanSkillWithStats)
-                return preset.ToString();
+                return TacticalLabels.TierName(preset);
 
             float skill = BrainControl.CombatProficiency(selected);
-            string proficiency = skill < 0.25f ? "Rookie" : skill > 0.55f ? "Veteran" : "Standard";
-            return proficiency + " (" + preset + ")";
+            string proficiencyKey = skill < 0.25f ? "SCARookie" : skill > 0.55f ? "SCAVeteran" : "SCAStandard";
+            return "SCASkillTier".Translate(proficiencyKey.Translate(), TacticalLabels.TierName(preset));
         }
 
         private string ObservationUnavailable(Pawn selected, int now)
         {
             if (!selected.Spawned || selected.Dead || selected.Downed)
-                return "This pawn is unable to fight.";
+                return "SCACannotFight".Translate();
             if (DemoMatch.Active?.Finished == true)
-                return "Demo ended.";
+                return "SCADemoEnded".Translate();
             if (model == null)
                 return ModelHost.Status;
             if (!HasThreat(selected, now))
-                return "No active threats.";
+                return "SCANoThreats".Translate();
 
             string gap = Coverage.CachedGapOf(selected, now, BrainDirector.CoverageRecheckTicks);
             if (gap.Length > 0)
-                return "Outside model coverage: " + gap + ".";
+                return "SCAOutsideCoverage".Translate(gap);
 
             return FightGap(selected, now);
         }
@@ -295,8 +296,11 @@ namespace SmarterCombatAI.Interface
         private static string FightGap(Pawn selected, int now)
         {
             Pawn uncovered = BrainDirector.Instance?.FindFightGap(selected, now, BrainControl.Settings);
-            return uncovered == null ? null : "This fight includes a combatant outside model coverage ("
-                + Coverage.CachedGapOf(uncovered, now, BrainDirector.CoverageRecheckTicks) + ").";
+            if (uncovered == null)
+                return null;
+
+            string reason = Coverage.CachedGapOf(uncovered, now, BrainDirector.CoverageRecheckTicks);
+            return "SCAFightGap".Translate(reason);
         }
 
         private void ReadStanding(int now)
@@ -309,11 +313,11 @@ namespace SmarterCombatAI.Interface
                     Tone = StandingTone.Good;
                     return;
                 case TacticalControl.PausedDrafted:
-                    Standing = "Undraft to resume the combat brain.";
+                    Standing = "SCAUndraft".Translate();
                     Tone = StandingTone.Warning;
                     return;
                 case TacticalControl.Downed:
-                    Standing = pawn.Dead ? "Dead" : null;
+                    Standing = pawn.Dead ? "SCADead".Translate().ToString() : null;
                     return;
             }
 
@@ -322,40 +326,45 @@ namespace SmarterCombatAI.Interface
             {
                 Standing = blocker;
                 Tone = StandingTone.Warning;
+                return;
             }
-            else if (Control == TacticalControl.PlayerOrder)
+            if (Control == TacticalControl.PlayerOrder)
             {
-                Standing = "Resumes after the current order.";
+                Standing = "SCAResumeAfterOrder".Translate();
                 Tone = StandingTone.Warning;
+                return;
             }
-            else if (Control == TacticalControl.Idle)
+            if (pawn.TryGetComp<CompCanBeDormant>()?.Awake == false)
             {
-                if (pawn.TryGetComp<CompCanBeDormant>()?.Awake == false)
-                {
-                    Standing = "Dormant. Stays with RimWorld's AI until awakened.";
-                }
-                else if (ControlTable.ForPawn(pawn).EngagementMode != LocalEngagementMode.None)
-                {
-                    Standing = "Waiting with RimWorld's AI until enemies engage its camp or squad.";
-                    Tone = StandingTone.Good;
-                }
+                Standing = "SCADormant".Translate();
+                return;
+            }
+
+            MechWorkModeDef mode = ControlTable.BlockingMechMode(pawn);
+            if (mode != null)
+            {
+                Standing = "SCAMechWorkMode".Translate(mode.LabelCap, MechWorkModeDefOf.Work.LabelCap);
+                return;
+            }
+
+            DutyControl duty = ControlTable.ForPawn(pawn);
+            bool local = duty.EngagementMode != LocalEngagementMode.None;
+            if (Control == TacticalControl.Idle)
+            {
+                Tone = StandingTone.Good;
+                if (local)
+                    Standing = "SCAWaitingLocal".Translate();
                 else
-                {
-                    Standing = pawn.Faction?.IsPlayer == true ? "Waiting for hostiles."
-                        : "Ready. The brain takes over when this pawn fights under a combat duty.";
-                    Tone = StandingTone.Good;
-                }
+                    Standing = pawn.Faction?.IsPlayer == true ? "SCAWaitingHostiles".Translate() : "SCAWaitingDuty".Translate();
+                return;
             }
-            else
+
+            if (!duty.Controlled)
             {
-                DutyControl dutyControl = ControlTable.ForPawn(pawn);
-                Standing = pawn.TryGetComp<CompCanBeDormant>()?.Awake == false ? "Dormant. Stays with RimWorld's AI until awakened."
-                    : !dutyControl.Controlled ? "Its current duty stays with RimWorld's AI."
-                    : FightGap(pawn, now)
-                      ?? (dutyControl.EngagementMode != LocalEngagementMode.None
-                          ? "Waiting with RimWorld's AI until enemies engage its camp or squad."
-                          : "Waiting for the brain to take this pawn.");
+                Standing = "SCADutyVanilla".Translate();
+                return;
             }
+            Standing = FightGap(pawn, now) ?? (local ? "SCAWaitingLocal" : "SCAWaitingControl").Translate();
         }
 
         /// <summary>
@@ -370,35 +379,38 @@ namespace SmarterCombatAI.Interface
 
             Seat seat = ControlTable.SeatOf(selected);
             if (seat == Seat.None)
-                return "Prisoners and pawns without a faction stay with RimWorld's AI.";
+                return "SCANoFaction".Translate();
 
             BrainSettings settings = BrainControl.Settings;
             DemoMatch demo = DemoMatch.Active;
             if (demo != null && !demo.Controls(selected))
-                return "This demo leaves this side to RimWorld's AI.";
+                return "SCADemoVanilla".Translate();
             if (demo == null && !ControlTable.SeatEnabled(seat, settings))
             {
                 switch (seat)
                 {
-                    case Seat.Mechanoid: return "Turn on Mechs in the mod settings.";
-                    case Seat.Raider: return "Turn on Raiders in the mod settings.";
-                    case Seat.Ally: return "Turn on Allies in the mod settings.";
-                    case Seat.Colonist: return "Turn on Colonists in the mod settings.";
+                    case Seat.Mechanoid: return "SCAMechsOff".Translate();
+                    case Seat.Raider: return "SCARaidersOff".Translate();
+                    case Seat.Ally: return "SCAAlliesOff".Translate();
+                    case Seat.Colonist: return "SCAColonistsOff".Translate();
                 }
             }
+
+            if (!ThinkNode_ConditionalBrainControlled.Supports(selected.thinker?.MainThinkTree))
+                return "SCAUnsupportedTree".Translate();
 
             if (seat == Seat.Colonist)
             {
                 if (selected.WorkTagIsDisabled(WorkTags.Violent))
-                    return "This pawn is incapable of violence.";
+                    return "SCAIncapable".Translate();
                 if (selected.GetComp<CompBrainPawn>()?.OptIn != true)
-                    return "This pawn's Combat brain toggle is off.";
+                    return "SCAPawnOff".Translate();
             }
 
             if (!selected.Spawned)
                 return null;
             string gap = Coverage.CachedGapOf(selected, now, BrainDirector.CoverageRecheckTicks);
-            return gap.Length > 0 ? "Outside model coverage: " + gap + "." : null;
+            return gap.Length > 0 ? "SCAOutsideCoverage".Translate(gap).ToString() : null;
         }
     }
 }

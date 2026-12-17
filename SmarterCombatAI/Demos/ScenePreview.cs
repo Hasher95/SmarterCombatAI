@@ -60,7 +60,7 @@ namespace SmarterCombatAI.Demos
 
         private ScenePreview(int width, int height, PreviewCell[] cells)
         {
-            size = width + " × " + height + " cells";
+            size = "SCADemoMapSize".Translate(width, height);
             map = new Texture2D(width, height, TextureFormat.RGBA32, false)
             {
                 filterMode = FilterMode.Point,
@@ -147,13 +147,16 @@ namespace SmarterCombatAI.Demos
             }
 
             Widgets.DrawBoxSolid(band, Skin.Card);
-            float mapWidth = band.width - LegendWidth - Pad * 3f;
+            // RimWorld's learning helper can cover the right edge of either preview.
+            float legendLeft = band.x + Pad;
+            float mapLeft = legendLeft + LegendWidth + Pad;
+            float mapWidth = band.xMax - Pad - mapLeft;
             float mapHeight = band.height - Pad * 2f;
             float margin = scene.Layout?.AttackerEdges.Count == 0 ? DemoMapBlueprint.ArenaMargin : 0f;
             float scale = Mathf.Min(mapWidth / (map.width + margin), mapHeight / map.height);
             if (scale >= 2f)
                 scale = Mathf.Floor(scale);
-            var drawn = new Rect(band.x + Pad + (mapWidth - (map.width - margin) * scale) / 2f,
+            var drawn = new Rect(mapLeft + (mapWidth - (map.width - margin) * scale) / 2f,
                 band.y + Pad + (mapHeight - map.height * scale) / 2f, map.width * scale, map.height * scale);
             GUI.DrawTexture(drawn, map);
 
@@ -161,20 +164,22 @@ namespace SmarterCombatAI.Demos
             Dots(drawn, scale, spot, attackers, DemoScene.AttackerColor);
             Dots(drawn, scale, spot, defenders, DemoScene.DefenderColor);
 
-            float x = band.xMax - LegendWidth - Pad;
-            Skin.Caption(new Rect(x, band.y + Pad, LegendWidth, 22f), size);
+            Skin.Caption(new Rect(legendLeft, band.y + Pad, LegendWidth, 22f), size);
             using (new TextBlock(GameFont.Small, TextAnchor.MiddleLeft, false))
             {
                 if (attackers.Count > 0)
-                    Key(x, band.y + Pad + 32f, LegendWidth, DemoScene.AttackerColor,
-                        scene.Layout?.AttackerEdges.Count > 1 ? "Entry options" : "Attackers");
+                    Key(legendLeft, band.y + Pad + 32f, LegendWidth, DemoScene.AttackerColor,
+                        scene.Layout?.AttackerEdges.Count > 1 ? "SCADemoEntryOptions".Translate() : "SCAAttackers".Translate());
                 if (defenders.Count > 0)
-                    Key(x, band.y + Pad + 54f, LegendWidth, DemoScene.DefenderColor, "Defenders");
+                    Key(legendLeft, band.y + Pad + 54f, LegendWidth, DemoScene.DefenderColor, "SCADefenders".Translate());
             }
-            if (!expanded && (Widgets.ButtonText(new Rect(x, band.yMax - Pad - 32f, LegendWidth, 32f), "Enlarge")
+            if (!expanded && (Widgets.ButtonText(LegendButton(band), "SCADemoEnlarge".Translate())
                 || Widgets.ButtonInvisible(drawn)))
                 Find.WindowStack.Add(new MapWindow(this, scene, squadSize));
         }
+
+        private static Rect LegendButton(Rect band) =>
+            new Rect(band.x + Pad, band.yMax - Pad - 32f, LegendWidth, 32f);
 
         private sealed class MapWindow : Window
         {
@@ -198,7 +203,10 @@ namespace SmarterCombatAI.Demos
             {
                 using (new TextBlock(GameFont.Medium))
                     Widgets.Label(new Rect(0f, 0f, area.width - 42f, 36f), scene.Title);
-                preview.Draw(new Rect(0f, 46f, area.width, area.height - 46f), scene, squadSize, expanded: true);
+                var band = new Rect(0f, 46f, area.width, area.height - 46f);
+                preview.Draw(band, scene, squadSize, expanded: true);
+                if (Widgets.ButtonText(LegendButton(band), CloseButtonText))
+                    Close();
             }
         }
 

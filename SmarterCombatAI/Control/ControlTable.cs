@@ -142,17 +142,23 @@ namespace SmarterCombatAI.Control
             }
         }
 
+        internal static MechWorkModeDef BlockingMechMode(Pawn pawn)
+        {
+            if (pawn.Faction?.IsPlayer != true || !pawn.RaceProps.IsMechanoid)
+                return null;
+
+            MechWorkModeDef mode = pawn.GetMechWorkMode();
+            return RaidControlRules.AllowMechWorkMode(mode?.defName) ? null : mode;
+        }
+
         /// <summary>The table's row for the pawn's Lord toil and duty now. Reads only.</summary>
         public static DutyControl ForPawn(Pawn pawn)
         {
-            var control = new DutyControl();
-            bool isPlayer = pawn.Faction != null && pawn.Faction.IsPlayer;
-            if (isPlayer && pawn.RaceProps.IsMechanoid
-                && !RaidControlRules.AllowMechWorkMode(pawn.GetMechWorkMode()?.defName))
-            {
-                return control;
-            }
+            if (BlockingMechMode(pawn) != null)
+                return default;
 
+            var control = new DutyControl();
+            bool isPlayer = pawn.Faction?.IsPlayer == true;
             Lord lord = pawn.GetLord();
             if (lord == null)
             {

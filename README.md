@@ -14,8 +14,8 @@ The model runs offline on your CPU. Raiders, allies and combat mechs use it by d
 
 Select a pawn and open **Tactics** to see its current order, other choices and its side’s estimated chance of winning. **Pin** keeps the panel open.
 
-- **Mechs** applies to all supported combat mechs, including yours. Leave **Combat brain** and **Mechs** on.
-- **Colonists** is off by default. Turn it on, then enable **Combat brain for this pawn** in each colonist’s Tactics tab.
+- **Mechs** enables supported combat mechs. Your mechs can fight automatically in **Work** mode. **Recharge**, **Escort** and **Dormant self-charge** stay under RimWorld’s control.
+- **Colonists** is off by default. Turn it on, then use the **Combat brain** button on a selected colonist or check **Combat brain for this pawn** in **Tactics**.
 - **Colonist auto equip** is also off by default. Turn it on to let controlled colonists swap gear during combat.
 
 **Sheltered work** only applies while the Combat brain controls an undrafted colonist. During a raid, they can keep crafting, hauling, eating or sleeping behind closed doors. They avoid doors leading to hostile areas and resume combat when needed.
@@ -170,6 +170,12 @@ Modded gear works through RimWorld’s live stats. The model can compare two coa
 
 The model skips abilities it can’t use. New mechanics may need dedicated support, as [Combat Extended](docs/README.md#combat-extended) does.
 
-[Unsupported combatants](SmarterCombatAI/Control/Coverage.cs), such as a new race or a mutant, can still return a pawn or its side to RimWorld’s regular AI. Check **Tactics** for the reason.
+### When does RimWorld take over?
 
-[Decision timing](docs/README.md#decision-timing) · [Network internals and evaluation](docs/model.md) · [Build and test](docs/README.md#build-and-test) · [MIT license](LICENSE)
+The model controls adult humanlikes and combat mechs on its [supported race list](SmarterCombatAI/Resources/rwsim-coverage.txt). RimWorld handles children, mutants such as ghouls, and unsupported Anomaly entities and modded races.
+
+One unsupported enemy can switch an entire side back to RimWorld AI. For example, if RimWorld counts an awake child in your colony as a threat to raiders, the whole raid can switch back. Open **Tactics** to see why a pawn is using RimWorld AI.
+
+An unsupported ally who joins the fight can have the same effect. **Fight beside unsupported allies (experimental)** lets the model keep directing supported teammates. It only changes how allies are handled.
+
+[Decision timing](docs/README.md#decision-timing) · [Network internals and evaluation](docs/model.md) · [Build and test](docs/README.md#build-and-test) · [MIT license](LICENSE) · [Credits and third-party notices](NOTICE.md)

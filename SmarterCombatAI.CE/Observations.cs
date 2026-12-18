@@ -14,9 +14,6 @@ namespace SmarterCombatAI.CombatExtended
         private static readonly Dictionary<BodyDef, OuterBodyCache> OuterBodyByDef = new();
         private static readonly Dictionary<BodyThingKey, DefCoverageCache> ApparelCoverageByDef = new();
 
-        private static Map lastDangerMap;
-        private static DangerTracker lastDangerTracker;
-
         private readonly struct BodyThingKey : IEquatable<BodyThingKey>
         {
             public readonly BodyDef Body;
@@ -166,6 +163,16 @@ namespace SmarterCombatAI.CombatExtended
             }
         }
 
+        // CE's IsHunkering getter can clear a job and reset counters after suppression ends.
+        // Reading the pawn for an observation or replay must leave those transitions to CE.
+        private static bool? Hunkering(CompSuppressable suppression)
+        {
+            if (suppression == null)
+                return null;
+
+            return suppression.isSuppressed && suppression.IsHunkering;
+        }
+
         public CePawnValues PawnState(Pawn pawn, Verb primary, bool self, in ArmorRatings armor)
         {
             var suppressable = pawn.TryGetComp<CompSuppressable>();
@@ -178,7 +185,7 @@ namespace SmarterCombatAI.CombatExtended
             {
                 Suppression = threshold > 0f ? Mathf.Min(suppression / threshold, 20f) : suppression > 0f ? 20f : 0f,
                 Crouching = CE_Utility.IsCrouching(pawn),
-                Hunkered = suppressable?.IsHunkering ?? false,
+                Hunkered = Hunkering(suppressable) ?? false,
                 Magazine = size > 0 ? (float)ammo.CurMagCount / size : 0f,
                 Reloading = reloading,
                 Sharp = armor.Sharp,
@@ -440,17 +447,6 @@ namespace SmarterCombatAI.CombatExtended
 
         public float StandingShotHeight(Pawn pawn) => CE_Utility.GetCollisionBodyFactors(pawn).y * 0.85f;
 
-        private static DangerTracker GetDangerTrackerCached(Map map)
-        {
-            if (!ReferenceEquals(map, lastDangerMap))
-            {
-                lastDangerMap = map;
-                lastDangerTracker = map != null ? CE_Utility.GetDangerTracker(map) : null;
-            }
-
-            return lastDangerTracker;
-        }
-
         public void Candidate(Map map, IntVec3 cell, ref CandidateValues values)
         {
             for (int i = 0; i < 8; i++)
@@ -463,7 +459,7 @@ namespace SmarterCombatAI.CombatExtended
                 values.EmbrasureFire |= CeCover.Embrasure(beside.GetEdifice(map));
             }
 
-            values.SuppressionExposure = GetDangerTrackerCached(map)?.DangerAt(cell) ?? 0f;
+            values.SuppressionExposure = CE_Utility.GetDangerTracker(map)?.DangerAt(cell) ?? 0f;
             values.SafeReload = values.EnemyLos == 0 && values.SuppressionExposure == 0f;
         }
 

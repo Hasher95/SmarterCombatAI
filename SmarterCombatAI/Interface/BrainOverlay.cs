@@ -77,8 +77,9 @@ namespace SmarterCombatAI.Interface
                     continue;
                 }
 
-                string age = state.LastDecisionTick < 0 ? "" : " (" + (tick - state.LastDecisionTick).ToString(CultureInfo.InvariantCulture) + "t)";
-                string text = "brain: " + (state.LastDecisionTick < 0 ? "taken" : state.LastDecision.ToString()) + age;
+                string text = state.LastDecisionTick < 0
+                    ? "SCAWaiting".Translate()
+                    : "SCADecisionAge".Translate(InspectionActions.Describe(state.LastDecision, pawn), tick - state.LastDecisionTick);
                 Vector2 at = GenMapUI.LabelDrawPosFor(pawn, -0.6f);
                 GenMapUI.DrawThingLabel(at, text, new Color(1f, 0.85f, 0.4f));
             }
@@ -93,11 +94,12 @@ namespace SmarterCombatAI.Interface
         public static string Describe(BrainDirector director)
         {
             BudgetReport r = director.Meter.Read();
-            return director.ControlledPawns.Count + " controlled  ·  " + director.SourceStatus + "\n"
-                   + Ms(r.TotalMsPerTick) + " ms/tick across " + r.TicksMeasured + " ticks  ·  Control " + Ms(r.ControlMsPerTick)
-                   + "  ·  Inputs " + Ms(r.InputsMsPerTick) + "  ·  Inference " + Ms(r.ForwardMsPerTick) + "  ·  Jobs " + Ms(r.JobsMsPerTick) + "\n"
-                   + r.DecisionsPerSecond.ToString("0.0", CultureInfo.InvariantCulture) + " decisions/s  ·  Worst "
-                   + Ms(r.WorstTickMs) + " ms at tick " + r.WorstTick + "  ·  All-time " + Ms(r.AllTimeWorstTickMs) + " ms at tick " + r.AllTimeWorstTick;
+            string status = "SCABudgetPawns".Translate(director.ControlledPawns.Count, director.SourceStatus);
+            string timing = "SCABudgetTime".Translate(Ms(r.TotalMsPerTick), r.TicksMeasured, Ms(r.ControlMsPerTick),
+                Ms(r.InputsMsPerTick), Ms(r.ForwardMsPerTick), Ms(r.JobsMsPerTick));
+            string peak = "SCABudgetPeak".Translate(r.DecisionsPerSecond.ToString("0.0", CultureInfo.InvariantCulture),
+                Ms(r.WorstTickMs), r.WorstTick, Ms(r.AllTimeWorstTickMs), r.AllTimeWorstTick);
+            return $"{status}\n{timing}\n{peak}";
         }
 
         public static void Draw(BrainDirector director)
@@ -105,9 +107,8 @@ namespace SmarterCombatAI.Interface
             string text = Describe(director);
             var rect = new Rect(10f, 120f, 640f, 64f);
             Widgets.DrawBoxSolid(rect, new Color(0f, 0f, 0f, 0.6f));
-            Text.Font = GameFont.Tiny;
-            Widgets.Label(rect.ContractedBy(4f), text);
-            Text.Font = GameFont.Small;
+            using (new TextBlock(GameFont.Tiny))
+                Widgets.Label(rect.ContractedBy(4f), text);
         }
 
         private static string Ms(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);

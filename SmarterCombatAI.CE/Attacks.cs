@@ -80,8 +80,6 @@ namespace SmarterCombatAI.CombatExtended
             }
         }
 
-        private static Map lastLightingMap;
-        private static LightingTracker lastLightingTracker;
         private static readonly Dictionary<Verb, float> EffectiveRangeByVerb = new(64);
         private static readonly Dictionary<int, float> CollisionMaxYByThingId = new(256);
         private static readonly Dictionary<Verb, CachedVerbInfo> VerbInfoByVerb = new(64);
@@ -275,17 +273,6 @@ namespace SmarterCombatAI.CombatExtended
             return distSq > effRange * effRange || distSq < minRange * minRange;
         }
 
-        private static LightingTracker GetLightingTrackerCached(Map map)
-        {
-            if (!ReferenceEquals(map, lastLightingMap))
-            {
-                lastLightingMap = map;
-                lastLightingTracker = map != null ? map.GetLightingTracker() : null;
-            }
-
-            return lastLightingTracker;
-        }
-
         private static CompFireModes Modes(Verb verb) => verb?.EquipmentSource?.TryGetComp<CompFireModes>();
 
         private static AimMode? GameMode(Verb verb, CeAimMode mode)
@@ -361,7 +348,7 @@ namespace SmarterCombatAI.CombatExtended
                 float dist = target.Cell.DistanceTo(origin);
                 if (dist >= 5f)
                 {
-                    LightingTracker tracker = GetLightingTrackerCached(info.ShooterPawn.Map);
+                    LightingTracker tracker = info.ShooterPawn.Map.GetLightingTracker();
                     if (tracker != null && tracker.GetGlowForCell(target.Cell) / dist < 0.1f)
                     {
                         return 0;
@@ -474,7 +461,7 @@ namespace SmarterCombatAI.CombatExtended
                 float dist = target.Cell.DistanceTo(origin);
                 if (dist >= 5f)
                 {
-                    LightingTracker tracker = GetLightingTrackerCached(info.ShooterPawn.Map);
+                    LightingTracker tracker = info.ShooterPawn.Map.GetLightingTracker();
                     if (tracker != null && tracker.GetGlowForCell(target.Cell) / dist < 0.1f)
                     {
                         return false;

@@ -15,10 +15,6 @@ namespace SmarterCombatAI.Observation
         private const int TableSize = 1 << 15; // 32,768 slots (~512 KB)
         private const int TableMask = TableSize - 1;
 
-        internal static int GeometryVersion;
-
-        internal static void InvalidateGeometry() => GeometryVersion++;
-
         private readonly LosEntry[] losTable = new LosEntry[TableSize];
         private readonly CoverEntry[] coverTable = new CoverEntry[TableSize];
 

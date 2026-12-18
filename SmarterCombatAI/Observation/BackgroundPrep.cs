@@ -2,245 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
 using SmarterCombatAI.Settings;
-using Unity.Collections;
-using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using Verse;
 using Verse.AI;
 
 namespace SmarterCombatAI.Observation
 {
-    /// <summary>
-    /// Immutable per-tick map grid snapshot captured once per tick on the main thread (via
-    /// Buffer.MemoryCopy on PathGrid/AvoidGrid and copy-on-write on MapGeometryMirror) so
-    /// background worker threads can run TravelFlood and CandidateStage with zero data races.
-    /// </summary>
-    internal sealed class MapTickSnapshot
-    {
-        public int MapUniqueId = -1;
-        public int Tick = -1;
-        public int SizeX;
-        public int SizeZ;
-        public int Cells;
-        public GeometrySnapshot Geometry;
-        public int[] NormalPathGrid;
-        public int[] FencePathGrid;
-        public byte[] AvoidGrid;
-        public bool HasMapAvoidGrid;
-        public int[] StandingPawnCells = new int[256];
-        public int[] StandingPawnIds = new int[256];
-        public int StandingPawnCount;
-
-        public void Capture(Map map, int tick)
-        {
-            int w = map.Size.x;
-            int h = map.Size.z;
-            int cells = w * h;
-            SizeX = w;
-            SizeZ = h;
-            Cells = cells;
-            MapUniqueId = map.uniqueID;
-            Tick = tick;
-
-            MapGeometryMirror mirror = MapGeometryMirror.For(map);
-            Geometry = mirror.GetGeometrySnapshot();
-            mirror.GetPathGridsSnapshot(tick, out NormalPathGrid, out FencePathGrid);
-            HasMapAvoidGrid = mirror.GetAvoidGridSnapshot(tick, out AvoidGrid);
-
-            StandingPawnCount = 0;
-            List<Thing> pawns = map.listerThings.ThingsInGroup(ThingRequestGroup.Pawn);
-            for (int i = 0; i < pawns.Count; i++)
-            {
-                if (!(pawns[i] is Pawn p) || !p.Spawned || p.Dead || p.Downed)
-                {
-                    continue;
-                }
-
-                IntVec2 size = p.def.size;
-                int pid = p.thingIDNumber;
-                if (size.x == 1 && size.z == 1)
-                {
-                    IntVec3 pos = p.Position;
-                    if ((uint)pos.x < (uint)w && (uint)pos.z < (uint)h)
-                    {
-                        AddStandingPawnCell(pos.z * w + pos.x, pid);
-                    }
-                }
-                else
-                {
-                    CellRect rect = p.OccupiedRect();
-                    int minX = Math.Max(0, rect.minX);
-                    int maxX = Math.Min(w - 1, rect.maxX);
-                    int minZ = Math.Max(0, rect.minZ);
-                    int maxZ = Math.Min(h - 1, rect.maxZ);
-                    for (int z = minZ; z <= maxZ; z++)
-                    {
-                        int row = z * w;
-                        for (int x = minX; x <= maxX; x++)
-                        {
-                            AddStandingPawnCell(row + x, pid);
-                        }
-                    }
-                }
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void AddStandingPawnCell(int cellIdx, int pawnId)
-        {
-            if (StandingPawnCount == StandingPawnCells.Length)
-            {
-                int nextLen = StandingPawnCells.Length * 2;
-                Array.Resize(ref StandingPawnCells, nextLen);
-                Array.Resize(ref StandingPawnIds, nextLen);
-            }
-
-            StandingPawnCells[StandingPawnCount] = cellIdx;
-            StandingPawnIds[StandingPawnCount] = pawnId;
-            StandingPawnCount++;
-        }
-    }
-
-    /// <summary>Ring buffer of per-tick map snapshots (one capture per map per tick, zero overwrite of in-flight workers).</summary>
-    internal sealed class MapTickSnapshotPool
-    {
-        private const int RingSize = 4;
-        private readonly MapTickSnapshot[] ring = new MapTickSnapshot[RingSize];
-        private int lastMapId = -1;
-        private int lastTick = -1;
-        private int cursor = -1;
-
-        public MapTickSnapshotPool()
-        {
-            for (int i = 0; i < RingSize; i++)
-            {
-                ring[i] = new MapTickSnapshot();
-            }
-        }
-
-        public MapTickSnapshot GetOrCapture(Map map, int tick)
-        {
-            if (cursor >= 0 && lastMapId == map.uniqueID && lastTick == tick)
-            {
-                return ring[cursor];
-            }
-
-            cursor = (cursor + 1) & (RingSize - 1);
-            ring[cursor].Capture(map, tick);
-            lastMapId = map.uniqueID;
-            lastTick = tick;
-            return ring[cursor];
-        }
-    }
-
-    /// <summary>Thread-local direct-mapped LOS and cover cache backed by an immutable GeometrySnapshot.</summary>
-    internal sealed class WorkerSightCache
-    {
-        private const int TableSize = 1 << 15;
-        private const int TableMask = TableSize - 1;
-
-        private readonly ulong[] losKeys = new ulong[TableSize];
-        private readonly int[] losStamps = new int[TableSize];
-        private readonly byte[] losVals = new byte[TableSize];
-        private int losEpoch = 1;
-
-        private readonly ulong[] covKeys = new ulong[TableSize];
-        private readonly int[] covStamps = new int[TableSize];
-        private readonly float[] covVals = new float[TableSize];
-        private int covEpoch = 1;
-
-        private GeometrySnapshot geom;
-        private int lastLosVer = -1;
-        private int lastCovVer = -1;
-        private int lastSizeX = -1;
-        private int lastSizeZ = -1;
-
-        public void Sync(GeometrySnapshot snapshot)
-        {
-            geom = snapshot;
-            bool sizeChanged = snapshot.SizeX != lastSizeX || snapshot.SizeZ != lastSizeZ;
-            if (sizeChanged || snapshot.LosVersion != lastLosVer)
-            {
-                lastLosVer = snapshot.LosVersion;
-                if (++losEpoch == int.MaxValue)
-                {
-                    Array.Clear(losStamps, 0, TableSize);
-                    losEpoch = 1;
-                }
-            }
-
-            if (sizeChanged || snapshot.CoverVersion != lastCovVer)
-            {
-                lastCovVer = snapshot.CoverVersion;
-                if (++covEpoch == int.MaxValue)
-                {
-                    Array.Clear(covStamps, 0, TableSize);
-                    covEpoch = 1;
-                }
-            }
-
-            lastSizeX = snapshot.SizeX;
-            lastSizeZ = snapshot.SizeZ;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool DirectLineOfSight(IntVec3 from, IntVec3 to) => geom.LineOfSightSkipFirst(from, to);
-
-        public bool SeesFrom(IntVec3 source, IntVec3 target)
-        {
-            ulong key = PackKey(source, target);
-            int slot = HashSlot(key);
-            if (losStamps[slot] == losEpoch && losKeys[slot] == key)
-            {
-                return losVals[slot] != 0;
-            }
-
-            bool sees = geom.CellCanSeeCell(source, target);
-            losKeys[slot] = key;
-            losStamps[slot] = losEpoch;
-            losVals[slot] = sees ? (byte)1 : (byte)0;
-            return sees;
-        }
-
-        public float CoverFrom(IntVec3 source, IntVec3 target)
-        {
-            ulong key = PackKey(source, target);
-            int slot = HashSlot(key);
-            if (covStamps[slot] == covEpoch && covKeys[slot] == key)
-            {
-                return covVals[slot];
-            }
-
-            float block = geom.CalculateCellBlockChance(source, target);
-            covKeys[slot] = key;
-            covStamps[slot] = covEpoch;
-            covVals[slot] = block;
-            return block;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static ulong PackKey(IntVec3 a, IntVec3 b) =>
-            ((ulong)(uint)(a.x & 0xFFFF))
-            | (((ulong)(uint)(a.z & 0xFFFF)) << 16)
-            | (((ulong)(uint)(b.x & 0xFFFF)) << 32)
-            | (((ulong)(uint)(b.z & 0xFFFF)) << 48);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static int HashSlot(ulong key)
-        {
-            key ^= key >> 33;
-            key *= 0xff51afd7ed558ccdUL;
-            key ^= key >> 33;
-            return (int)(key & TableMask);
-        }
-    }
-
     internal struct PrepPoolCell
     {
         public IntVec3 Cell;
@@ -276,7 +48,7 @@ namespace SmarterCombatAI.Observation
     /// and CandidateStage (BuildPool + ViewOf + all 9 pure-math generators) off the Unity main thread
     /// using an immutable MapTickSnapshot.
     /// </summary>
-    internal sealed class PrepWorkerSlot : IThreadPoolWorkItem
+    internal sealed class PrepWorkerSlot : DecisionWorker
     {
         private const int Impassable = 10000;
         private const int Unknown = int.MinValue;
@@ -285,18 +57,8 @@ namespace SmarterCombatAI.Observation
         private static readonly int[] AdjDz = { 1, 0, -1, 0, -1, 1, 1, -1 };
         private static readonly float RadToDeg = 180f / MathF.PI;
 
-        private readonly Action onFinished;
-
-        // ---- Scheduling metadata (main thread writes while Status==0, reads while Status==2) ----
-        public BrainPawnState State;
-        public Pawn Pawn;
-        public Map Map;
-        public TierSettings Tier;
-        public int SubmittedTick;
-        public int Generation;
-        public int RequeueCount;
-        public Exception Error;
-        public int Status; // 0 = Free, 1 = Running, 2 = Ready
+        private Pawn Pawn => State.Pawn;
+        public bool Requeued;
 
         // ---- Packed immutable inputs ----
         public MapTickSnapshot Snapshot;
@@ -340,7 +102,7 @@ namespace SmarterCombatAI.Observation
         public readonly List<IntVec3> Guarded = new List<IntVec3>(8);
         public readonly List<IntVec3> Objectives = new List<IntVec3>(2);
 
-        // ---- Worker-local scratch & outputs (read by main thread when Status==2) ----
+        // Results are read on the game thread after completion.
         private readonly WorkerSightCache sight = new WorkerSightCache();
         private readonly int[] bucketHead = new int[TravelFlood.MaxCost + 1];
         private readonly RankedCells ranker = new RankedCells();
@@ -385,27 +147,17 @@ namespace SmarterCombatAI.Observation
         private bool singleObjective;
         private IntVec3 soleObjective;
 
-        public PrepWorkerSlot(Action onFinished)
+        public PrepWorkerSlot()
         {
-            this.onFinished = onFinished;
             for (int g = 0; g < Ranked.Length; g++)
             {
                 Ranked[g] = new List<int>(12);
             }
         }
 
-        /// <summary>Packs all lightweight inputs from live RimWorld state on the main thread (~0.06 ms).</summary>
-        public unsafe void PackOnMainThread(BrainPawnState state, TierSettings tier, int tick, int generation,
-            MapTickSnapshot snapshot, DecisionContext scratchCtx, ObservationBuilder obs)
+        public void PackOnMainThread(DecisionContext scratchCtx, ObservationBuilder obs)
         {
-            State = state;
-            Pawn = state.Pawn;
-            Map = Pawn.MapHeld;
-            Tier = tier;
-            SubmittedTick = tick;
-            Generation = generation;
-            Error = null;
-            Snapshot = snapshot;
+            Snapshot = MapGeometryMirror.For(Map).AcquireSnapshot(SubmittedTick);
 
             MyId = Pawn.thingIDNumber;
             StartPos = Pawn.Position;
@@ -440,26 +192,21 @@ namespace SmarterCombatAI.Observation
             if (!Pawn.Downed && PawnUtility.TryGetAvoidGrid(Pawn, out AvoidGrid avoid))
             {
                 UseAvoidGrid = true;
-                if (!ReferenceEquals(avoid, Map.avoidGrid) || !snapshot.HasMapAvoidGrid)
+                if (!ReferenceEquals(avoid, Map.avoidGrid) || !Snapshot.HasMapAvoidGrid)
                 {
                     UseCustomAvoidGrid = true;
-                    int cells = snapshot.Cells;
+                    int cells = Snapshot.NormalPathGrid.Length;
                     if (CustomAvoidGrid == null || CustomAvoidGrid.Length != cells)
                     {
                         CustomAvoidGrid = new byte[cells];
                     }
 
-                    NativeArray<byte>.ReadOnly avoidNative = avoid.Grid;
-                    void* src = NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(avoidNative);
-                    fixed (byte* dst = CustomAvoidGrid)
-                    {
-                        Buffer.MemoryCopy(src, dst, cells, cells);
-                    }
+                    MapTickSnapshot.CopyGrid(avoid.Grid, CustomAvoidGrid);
                 }
             }
 
-            int w = snapshot.SizeX;
-            int h = snapshot.SizeZ;
+            int w = Snapshot.SizeX;
+            int h = Snapshot.SizeZ;
             int minStep = Math.Max(1, Math.Min(Cardinal, Diagonal));
             int maxDist = TravelFlood.MaxCost / minStep + 2;
             int minX = Math.Max(0, StartPos.x - maxDist);
@@ -503,7 +250,7 @@ namespace SmarterCombatAI.Observation
                     continue;
                 }
 
-                float tRange = 1.42f;
+                float tRange = ShootTuning.MeleeRange;
                 Verb tVerb = enemy.equipment?.PrimaryEq?.PrimaryVerb;
                 if (tVerb != null && !tVerb.verbProps.IsMeleeAttack && tVerb.verbProps.LaunchesProjectile)
                 {
@@ -800,27 +547,20 @@ namespace SmarterCombatAI.Observation
             DoorCosts[DoorCostCount++] = new PrepDoorCost { CellIndex = cellIdx, Cost = cost };
         }
 
-        // ---- Worker Thread Entry Point (ZERO RimWorld/Unity API calls!) ----
-
-        public void Execute()
+        protected override void Compute()
         {
-            try
+            if (CanAct)
             {
-                if (CanAct && Snapshot != null)
-                {
-                    RunTravelFlood();
-                    RunCandidatePoolAndGenerators();
-                }
+                RunTravelFlood();
+                RunCandidatePoolAndGenerators();
             }
-            catch (Exception e)
-            {
-                Error = e;
-            }
-            finally
-            {
-                Volatile.Write(ref Status, 2);
-                onFinished?.Invoke();
-            }
+        }
+
+        protected override void ClearInputs()
+        {
+            Snapshot?.Release();
+            Snapshot = null;
+            Requeued = false;
         }
 
         private void EnsureMapBuffers(int w, int h)

@@ -62,8 +62,9 @@ namespace SmarterCombatAI.Control
         /// <summary>The tick the director last saw the pawn on a map.</summary>
         internal int SeenTick = -1;
 
-        /// <summary>True while an async background forward pass is running for this pawn.</summary>
-        internal bool InFlight;
+        // The active worker owns this request, from preparation through inference.
+        internal DecisionWorker PendingDecision;
+        internal bool InFlight => PendingDecision != null;
 
         /// <summary>True while this undrafted colonist is emergently yielding to sheltered peacetime work.</summary>
         internal bool ShelteredWorkActive;

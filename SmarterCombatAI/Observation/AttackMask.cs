@@ -98,7 +98,7 @@ namespace SmarterCombatAI.Observation
                 {
                     VerbProperties vp = primary.Verb.verbProps;
                     float effRange = primary.Verb.EffectiveRange;
-                    if (!vp.IsMeleeAttack && effRange > 1.42f && !vp.mustCastOnOpenGround
+                    if (!vp.IsMeleeAttack && effRange > ShootTuning.MeleeRange && !vp.mustCastOnOpenGround
                         && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(primary.Verb))
                     {
                         vanillaPrimaryFast = true;

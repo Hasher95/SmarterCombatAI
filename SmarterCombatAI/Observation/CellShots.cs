@@ -230,7 +230,7 @@ namespace SmarterCombatAI.Observation
                 ? profile.EffectiveRange
                 : (CeDetector.CodeLoaded && CeDetector.Api != null ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange);
             ShootLine line;
-            if (verb.verbProps.IsMeleeAttack || effRange <= 1.42f)
+            if (verb.verbProps.IsMeleeAttack || effRange <= ShootTuning.MeleeRange)
             {
                 if (!TryFindShootLineFast(caster, verb, casterCell, placed, ignoreRange: false, sight, effRange, out line))
                 {
@@ -278,7 +278,7 @@ namespace SmarterCombatAI.Observation
 
             // Vanilla zero-allocation path via MapGeometryMirror for 1x1 pawn/cell targets.
             VerbProperties props = verb.verbProps;
-            if (caster is Pawn && !props.IsMeleeAttack && effRange > 1.42f && !props.mustCastOnOpenGround)
+            if (caster is Pawn && !props.IsMeleeAttack && effRange > ShootTuning.MeleeRange && !props.mustCastOnOpenGround)
             {
                 if (target.HasThing && target.Thing.Map != caster.Map)
                 {
@@ -378,7 +378,7 @@ namespace SmarterCombatAI.Observation
             Map map = caster.Map;
             LocalTargetInfo placed = targetCell == target.Position ? new LocalTargetInfo(target) : new LocalTargetInfo(targetCell);
             ShootLine line;
-            if (verb.verbProps.IsMeleeAttack || verb.EffectiveRange <= 1.42f)
+            if (verb.verbProps.IsMeleeAttack || verb.EffectiveRange <= ShootTuning.MeleeRange)
             {
                 if (!verb.TryFindShootLineFromTo(casterCell, placed, out line))
                 {

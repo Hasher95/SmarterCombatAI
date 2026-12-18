@@ -44,4 +44,23 @@
   <SCAGapAnimal>animal {0}</SCAGapAnimal>
   <SCAGapRace>race {0}</SCAGapRace>
   <SCAUnsupportedTree>This pawn uses a job tree without a combat brain hook.</SCAUnsupportedTree>
+
+  <SCAModelPending>No model loaded yet.</SCAModelPending>
+  <SCAModelUnavailable>Model unavailable</SCAModelUnavailable>
+  <SCAVanilla>Vanilla</SCAVanilla>
+  <SCAModelLoaded>{0} loaded</SCAModelLoaded>
+  <SCAModelFallback>Using {0} as a fallback</SCAModelFallback>
+  <SCACeUnavailable>Combat Extended is enabled but its combat API did not load. RimWorld will control pawns.</SCACeUnavailable>
+  <SCAModelDetails>{0} ({1}, {2}, {3} parameters).</SCAModelDetails>
+  <SCAModelLoadWarning>Another model failed to load. See the game log.</SCAModelLoadWarning>
+  <SCAModelMissing>No compatible {0} model loaded. {1}</SCAModelMissing>
+  <SCACheckModels>Check the mod's Models folder.</SCACheckModels>
+  <SCATestSourceActive>Using test source {0}.</SCATestSourceActive>
+  <SCADebugRuleActive>Using the debug rule.</SCADebugRuleActive>
+  <SCAModelActive>Using model {0}.</SCAModelActive>
+  <SCAModelFailed>The combat brain stopped after a failed decision. {0}</SCAModelFailed>
+  <SCADecisionAge>{0} ({1}t)</SCADecisionAge>
+  <SCABudgetPawns>{0} controlled · {1}</SCABudgetPawns>
+  <SCABudgetTime>{0} ms/tick across {1} ticks · Control {2} · Inputs {3} · Inference {4} · Jobs {5}</SCABudgetTime>
+  <SCABudgetPeak>{0} decisions/s · Worst {1} ms at tick {2} · All-time {3} ms at tick {4}</SCABudgetPeak>
 </LanguageData>

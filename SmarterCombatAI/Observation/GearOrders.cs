@@ -498,7 +498,7 @@ namespace SmarterCombatAI.Observation
         {
             if (LiveCombatReplay.Enabled)
             {
-                return (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * 60f);
+                return (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * GenTicks.TicksPerRealSecond);
             }
 
             int tick = Find.TickManager?.TicksGame ?? 0;
@@ -516,7 +516,7 @@ namespace SmarterCombatAI.Observation
                 EquipDelayCache.Clear();
             }
 
-            int ticks = (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * 60f);
+            int ticks = (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * GenTicks.TicksPerRealSecond);
             EquipDelayCache[id] = new CachedEquipDelay { Tick = tick, HitPoints = hp, Ticks = ticks };
             return ticks;
         }

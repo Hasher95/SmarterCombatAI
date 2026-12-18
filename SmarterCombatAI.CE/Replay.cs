@@ -28,7 +28,7 @@ namespace SmarterCombatAI.CombatExtended
                 Suppression = suppression == null ? null : ReplayState.Finite(suppression.CurrentSuppression),
                 SuppressionThreshold = suppression == null ? null : ReplayState.Finite(suppression.SuppressionThreshold),
                 Suppressed = suppression?.isSuppressed,
-                Hunkered = suppression?.IsHunkering,
+                Hunkered = Hunkering(suppression),
                 AimMode = Modes(primary)?.CurrentAimMode.ToString(),
             };
         }

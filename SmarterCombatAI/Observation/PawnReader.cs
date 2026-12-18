@@ -603,7 +603,7 @@ namespace SmarterCombatAI.Observation
             row.HitArmorPenetration = row.ArmorPenetration;
             row.CanTargetLocations = props.targetParams.canTargetLocations;
             int cycle = row.WarmupTicks + row.CooldownTicks + (row.BurstShots - 1) * row.BurstIntervalTicks;
-            row.RangedDps = cycle > 0 ? row.Damage * row.BurstShots * 60f / cycle : 0f;
+            row.RangedDps = cycle > 0 ? row.Damage * row.BurstShots * (float)GenTicks.TicksPerRealSecond / cycle : 0f;
             row.AccuracyTouch = equipment != null ? equipment.GetStatValue(StatDefOf.AccuracyTouch) : props.accuracyTouch;
             row.AccuracyShort = equipment != null ? equipment.GetStatValue(StatDefOf.AccuracyShort) : props.accuracyShort;
             row.AccuracyMedium = equipment != null ? equipment.GetStatValue(StatDefOf.AccuracyMedium) : props.accuracyMedium;
@@ -672,7 +672,7 @@ namespace SmarterCombatAI.Observation
                     }
 
                     float hitChance = pawn.GetStatValue(StatDefOf.MeleeHitChance);
-                    float cooldownSec = avgCooldownTicks / 60f;
+                    float cooldownSec = avgCooldownTicks / (float)GenTicks.TicksPerRealSecond;
                     meleeDps = avgDamage * hitChance / cooldownSec;
                     meleeAp = avgAp;
                 }

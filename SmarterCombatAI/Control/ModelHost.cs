@@ -13,7 +13,7 @@ namespace SmarterCombatAI.Control
 
         public static ModelDecisionSource Source { get; private set; }
 
-        public static string Status { get; private set; } = "No model loaded yet.";
+        public static string Status { get; private set; } = "SCAModelPending".Translate();
 
         /// <summary>Another package failed to load during discovery or validation.</summary>
         public static bool StoodIn { get; private set; }
@@ -24,15 +24,16 @@ namespace SmarterCombatAI.Control
             {
                 ModelManifest manifest = Model?.Manifest;
                 if (manifest == null)
-                    return "Brain unavailable";
+                    return "SCAModelUnavailable".Translate();
 
-                string game = manifest.Ruleset == ModelRuleset.CombatExtended ? "CE" : "Vanilla";
+                string game = manifest.Ruleset == ModelRuleset.CombatExtended ? "CE" : "SCAVanilla".Translate().ToString();
                 return game + " " + (manifest.ReleaseVersion == null ? manifest.Name : "v" + manifest.ReleaseVersion);
             }
         }
 
-        internal static string LoadSummary => Model == null ? "Model unavailable"
-            : (StoodIn ? "Fallback: " : "") + Tag + " loaded";
+        internal static string LoadSummary => Model == null
+            ? "SCAModelUnavailable".Translate()
+            : (StoodIn ? "SCAModelFallback" : "SCAModelLoaded").Translate(Tag);
 
         public static void Reload()
         {
@@ -43,7 +44,7 @@ namespace SmarterCombatAI.Control
             ModelRuleset wanted = CeDetector.Ruleset;
             if (wanted == ModelRuleset.CombatExtended && !CeDetector.CodeLoaded)
             {
-                Status = "Combat Extended is enabled but its combat API did not load. The game will control pawns.";
+                Status = "SCACeUnavailable".Translate();
                 Log.Warning("[SmarterCombatAI] " + Status);
                 return;
             }
@@ -78,15 +79,16 @@ namespace SmarterCombatAI.Control
 
                 Model = model;
                 StoodIn = firstFailure != null;
-                Status = LoadSummary + " (" + model.Manifest.Name + ", " + model.Manifest.Schema.Name
-                    + ", " + model.Manifest.ParameterCount.ToString("N0") + " parameters)."
-                    + (StoodIn ? " A package failed to load. See the game log." : "");
+                Status = "SCAModelDetails".Translate(LoadSummary, model.Manifest.Name,
+                    model.Manifest.Schema.Name, model.Manifest.ParameterCount.ToString("N0"));
+                if (StoodIn)
+                    Status += " " + "SCAModelLoadWarning".Translate();
                 Log.Message("[SmarterCombatAI] " + Status);
                 return;
             }
 
-            Status = "No compatible " + ModelRulesets.DisplayName(wanted) + " model loaded. "
-                + (firstFailure ?? "Check the mod's Models folder.");
+            string ruleset = wanted == ModelRuleset.CombatExtended ? "Combat Extended" : "SCAVanilla".Translate().ToString();
+            Status = "SCAModelMissing".Translate(ruleset, firstFailure ?? "SCACheckModels".Translate().ToString());
             Log.Warning("[SmarterCombatAI] " + Status);
         }
     }

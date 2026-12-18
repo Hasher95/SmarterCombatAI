@@ -418,19 +418,19 @@ namespace SmarterCombatAI.Control
         {
             if (!settings.Enabled)
             {
-                status = "The brain is off.";
+                status = "SCABrainOff".Translate();
                 return null;
             }
 
             if (SourceOverride != null)
             {
-                status = "A test source decides: " + SourceOverride.Name + ".";
+                status = "SCATestSourceActive".Translate(SourceOverride.Name);
                 return SourceOverride;
             }
 
             if (settings.DebugDecisionSource && Prefs.DevMode)
             {
-                status = "The debug rule decides (a test tool).";
+                status = "SCADebugRuleActive".Translate();
                 return debugRule;
             }
 
@@ -963,7 +963,7 @@ namespace SmarterCombatAI.Control
         {
             Pawn pawn = state.Pawn;
             state.Controlled = false;
-            state.InFlight = false;
+            state.PendingDecision = null;
             ControlledCount--;
             controlled.Remove(state);
             bool intentJob = Actuator.RunsIntentJob(pawn);

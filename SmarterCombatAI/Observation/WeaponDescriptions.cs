@@ -108,7 +108,7 @@ namespace SmarterCombatAI.Observation
             int burst = Mathf.Max(verb.BurstShotCount, 1);
             int cycle = verb.WarmupTime.SecondsToTicks() + weapon.GetStatValue(StatDefOf.RangedWeapon_Cooldown).SecondsToTicks()
                 + (burst - 1) * verb.TicksBetweenBurstShots;
-            values.Dps = cycle > 0 ? perShot * burst * 60f / cycle : 0f;
+            values.Dps = cycle > 0 ? perShot * burst * (float)GenTicks.TicksPerRealSecond / cycle : 0f;
             return values;
         }
     }

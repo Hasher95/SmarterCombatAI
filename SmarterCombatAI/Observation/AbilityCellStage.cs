@@ -140,7 +140,7 @@ namespace SmarterCombatAI.Observation
                     float range = combatExtended ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
                     VerbProperties props = verb.verbProps;
                     float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
-                    bool fastVanilla = !combatExtended && !props.IsMeleeAttack && range > 1.42f
+                    bool fastVanilla = !combatExtended && !props.IsMeleeAttack && range > ShootTuning.MeleeRange
                         && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
                     turrets.Add(new TurretArc
                     {

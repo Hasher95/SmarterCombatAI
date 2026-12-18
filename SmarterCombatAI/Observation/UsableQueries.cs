@@ -93,7 +93,7 @@ namespace SmarterCombatAI.Observation
                 NeedsLineOfSight = def.verbProperties.requireLineOfSight,
                 PsyfocusCost = ability.FinalPsyfocusCost(LocalTargetInfo.Invalid),
                 EntropyGain = def.EntropyGain,
-                EffectDurationTicks = Mathf.RoundToInt(def.EffectDuration(pawn) * 60f),
+                EffectDurationTicks = Mathf.RoundToInt(def.EffectDuration(pawn) * GenTicks.TicksPerRealSecond),
                 TargetMode = TargetModeOf(def),
                 Effects = EffectsOf(def),
             };

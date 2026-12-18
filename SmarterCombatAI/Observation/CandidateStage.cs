@@ -447,8 +447,8 @@ namespace SmarterCombatAI.Observation
                     Pawn = enemy,
                     Pos = enemy.Position,
                     OneByOne = enemy.def.size.x == 1 && enemy.def.size.z == 1,
-                    Range = 1.42f,
-                    RangeSq = 1.42f * 1.42f,
+                    Range = ShootTuning.MeleeRange,
+                    RangeSq = ShootTuning.MeleeRange * ShootTuning.MeleeRange,
                 };
                 Verb verb = enemy.equipment?.PrimaryEq?.PrimaryVerb;
                 if (verb != null && !verb.verbProps.IsMeleeAttack && verb.verbProps.LaunchesProjectile)
@@ -488,7 +488,7 @@ namespace SmarterCombatAI.Observation
                 float reachPlus2 = range + 2f;
                 VerbProperties props = verb.verbProps;
                 float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
-                bool fastVanilla = !ce && !props.IsMeleeAttack && range > 1.42f
+                bool fastVanilla = !ce && !props.IsMeleeAttack && range > ShootTuning.MeleeRange
                     && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
                 turrets.Add(new TurretArc
                 {

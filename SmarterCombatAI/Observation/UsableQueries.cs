@@ -607,6 +607,10 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
+            // Jump packs cast immediately. The targeting UI also checks Shift for queued orders.
+            if (verb is Verb_Jump)
+                return verb.CanHitTarget(target) && JumpUtility.ValidJumpTarget(pawn, pawn.Map, target.Cell);
+
             bool valid = verb is Verb_LaunchProjectileStaticOneUse oneUse
                 ? StaticLaunchValidate(oneUse, target, false) && target.Cell.GetFirstBuilding(pawn.Map) == null && target.Cell.Standable(pawn.Map)
                 : verb.ValidateTarget(target, showMessages: false);
@@ -618,7 +622,7 @@ namespace SmarterCombatAI.Observation
                 return false;
             }
 
-            if (verb is Verb_Jump || verb.verbProps.IsMeleeAttack)
+            if (verb.verbProps.IsMeleeAttack)
             {
                 return true;
             }

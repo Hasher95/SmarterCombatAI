@@ -58,7 +58,8 @@
   <SCATestSourceActive>Using test source {0}.</SCATestSourceActive>
   <SCADebugRuleActive>Using the debug rule.</SCADebugRuleActive>
   <SCAModelActive>Using model {0}.</SCAModelActive>
-  <SCAModelFailed>The combat brain stopped after a failed decision. {0}</SCAModelFailed>
+  <SCAModelFailed>Repeated errors stopped the combat brain. RimWorld has taken over. Choose Reload model in Mod Options to try again.</SCAModelFailed>
+  <SCADecisionRetry>RimWorld is controlling this pawn after a decision error. The combat brain will retry shortly.</SCADecisionRetry>
   <SCADecisionAge>{0} ({1}t)</SCADecisionAge>
   <SCABudgetPawns>{0} controlled · {1}</SCABudgetPawns>
   <SCABudgetTime>{0} ms/tick across {1} ticks · Control {2} · Inputs {3} · Inference {4} · Jobs {5}</SCABudgetTime>

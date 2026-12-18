@@ -65,6 +65,7 @@ namespace SmarterCombatAI.Control
         // The active worker owns this request, from preparation through inference.
         internal DecisionWorker PendingDecision;
         internal bool InFlight => PendingDecision != null;
+        internal int RetryDecisionAt;
 
         /// <summary>True while this undrafted colonist is emergently yielding to sheltered peacetime work.</summary>
         internal bool ShelteredWorkActive;

@@ -11,9 +11,7 @@
 Colonists and Colonist auto equip are off by default. Sheltered work during raids only applies while the Combat brain controls an undrafted colonist.
 
 Current Benchmark
-On Unshackled in the simulator, Vanilla v6.6 won 71.4% (700/980) against vanilla AI. Combat Extended v6.5 won 64.2% (398/620) against the standard AI under CE rules.
-
-Against their Workshop v6.2 counterparts, Vanilla won 59.6% (334/560) and Combat Extended won 49.0% (196/400).</description>
+In simulated fights on Unshackled, Vanilla v6.9 won 73.5% (720/980) against vanilla AI. Combat Extended v6.5 won 64.2% (398/620) against the standard AI under CE rules. Timeouts count toward the total.</description>
   <loadAfter>
     <li>CETeam.CombatExtended</li>
   </loadAfter>

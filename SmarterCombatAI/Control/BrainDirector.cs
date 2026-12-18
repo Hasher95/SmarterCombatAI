@@ -36,6 +36,8 @@ namespace SmarterCombatAI.Control
 
         private const int UncoveredScanIntervalTicks = 15;
         private const int TierRecheckTicks = 60;
+        private const int MaxFailedTicks = 3;
+        private const int DecisionRetryDelay = 5 * GenTicks.TicksPerRealSecond;
 
         /// <summary>Pawns in a jump's flight: still driven, not on the map, and their take-off and landing are no enemy leaving or entering.</summary>
         internal static readonly HashSet<Pawn> Flying = new HashSet<Pawn>();
@@ -89,6 +91,9 @@ namespace SmarterCombatAI.Control
         private readonly BudgetMeter meter = new BudgetMeter();
         private IDecisionSource source;
         private string sourceStatus = "";
+        private int failedTicks;
+        private IDecisionSource pausedSource;
+        private string pauseReason;
         // ModelHost and its worker slots survive a game change. Never reuse the last game's generation.
         private static int lastAsyncGeneration;
         private int asyncGeneration = Interlocked.Increment(ref lastAsyncGeneration);
@@ -363,35 +368,52 @@ namespace SmarterCombatAI.Control
             int tick = Find.TickManager.TicksGame;
             meter.BeginTick(tick);
             long start = BudgetMeter.Now();
+            bool deciding = false;
             ReplayHooks.BeginAfterPawns();
             try
             {
-                try
-                {
-                    RefreshControl(settings, tick);
-                    AfterTick(tick);
-                }
-                catch (Exception e)
-                {
-                    Log.ErrorOnce("[SmarterCombatAI] The brain's control step failed: " + e, 0x5CA0001);
-                }
-
+                RefreshControl(settings, tick);
+                AfterTick(tick);
                 meter.AddSince(BudgetPart.Control, start);
-                try
-                {
-                    DecideRounds(tick);
-                }
-                catch (Exception e)
-                {
-                    Log.ErrorOnce("[SmarterCombatAI] The brain's decisions failed: " + e, 0x5CA0002);
-                }
+
+                deciding = true;
+                DecideRounds(tick);
+                failedTicks = 0;
+            }
+            catch (Exception e)
+            {
+                string stage = deciding ? "decisions" : "control";
+                Log.ErrorOnce($"[SmarterCombatAI] The {stage} step failed: {e}", deciding ? 0x5CA0002 : 0x5CA0001);
+                if (++failedTicks >= MaxFailedTicks)
+                    PauseControl();
             }
             finally
             {
                 ReplayHooks.EndAfterPawns();
+                meter.EndTick();
             }
+        }
 
-            meter.EndTick();
+        private void PauseControl()
+        {
+            pausedSource = source;
+            pauseReason = "SCAModelFailed".Translate();
+            sourceStatus = pauseReason;
+            source = null;
+            ReleaseAll(pauseReason);
+            Messages.Message(pauseReason, MessageTypeDefOf.NegativeEvent);
+        }
+
+        internal string FailureFor(IDecisionSource candidate) => candidate == pausedSource ? pauseReason : null;
+
+        // Called on the game thread, including when collecting an error from a worker.
+        internal void DecisionFailed(BrainPawnState state, string stage, Exception error)
+        {
+            state.RetryDecisionAt = Find.TickManager.TicksGame + DecisionRetryDelay;
+            Log.ErrorOnce($"[SmarterCombatAI] Failed to {stage} for {state.Pawn}: {error}", state.Pawn.thingIDNumber ^ 0x5CA0003);
+            BrainTrace.Simple(TraceKind.Error, state.Pawn, stage, note: error.Message);
+            if (state.Controlled)
+                Release(state, "decision failed");
         }
 
         public override void GameComponentOnGUI()
@@ -422,33 +444,35 @@ namespace SmarterCombatAI.Control
                 return null;
             }
 
-            if (SourceOverride != null)
+            IDecisionSource candidate = SourceOverride;
+            if (candidate != null)
             {
-                status = "SCATestSourceActive".Translate(SourceOverride.Name);
-                return SourceOverride;
+                status = "SCATestSourceActive".Translate(candidate.Name);
             }
-
-            if (settings.DebugDecisionSource && Prefs.DevMode)
+            else if (settings.DebugDecisionSource && Prefs.DevMode)
             {
+                candidate = debugRule;
                 status = "SCADebugRuleActive".Translate();
-                return debugRule;
+            }
+            else
+            {
+                candidate = ModelHost.Source;
+                status = ModelHost.Source?.DecidesStatus ?? ModelHost.Status;
             }
 
-            ModelDecisionSource model = ModelHost.Source;
-            if (model == null)
+            if (candidate != null && candidate == pausedSource)
             {
-                status = ModelHost.Status;
+                status = pauseReason;
                 return null;
             }
 
-            if (model.Failure != null)
+            if (candidate != Source)
             {
-                status = model.Failure;
-                return null;
+                failedTicks = 0;
+                pausedSource = null;
+                pauseReason = null;
             }
-
-            status = model.DecidesStatus;
-            return model;
+            return candidate;
         }
 
         // ---- 1. Who the brain drives ----------------------------------------------------------
@@ -515,6 +539,9 @@ namespace SmarterCombatAI.Control
 
             BrainPawnState state = comp.State;
             state.SeenTick = tick;
+            if (tick < state.RetryDecisionAt)
+                return;
+
             bool wants = Wants(pawn, comp, state, settings, tick, out string reason);
             if (wants && !state.Controlled)
             {
@@ -1348,8 +1375,12 @@ namespace SmarterCombatAI.Control
                             continue;
                         }
 
-                        roundPawns.Add(state);
-                        roundDecisions.Add(DecideOne(state, tick));
+                        BrainDecision decision = DecideOne(state, tick);
+                        if (state.Controlled)
+                        {
+                            roundPawns.Add(state);
+                            roundDecisions.Add(decision);
+                        }
                     }
 
                     if (roundPawns.Count > 0)
@@ -1386,8 +1417,7 @@ namespace SmarterCombatAI.Control
             }
             catch (Exception e)
             {
-                Log.ErrorOnce("[SmarterCombatAI] " + source.Name + " failed to decide for " + state.Pawn + ": " + e, state.Pawn.thingIDNumber ^ 0x5CA0003);
-                BrainTrace.Simple(TraceKind.Error, state.Pawn, "decide", note: e.Message);
+                DecisionFailed(state, "decide", e);
                 return BrainDecision.Continue();
             }
             finally

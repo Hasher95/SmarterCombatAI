@@ -55,7 +55,7 @@ namespace SmarterCombatAI.Control
 
         public bool IsPolicy => true;
 
-        public string Failure { get; private set; }
+        public string Failure => BrainDirector.Instance?.FailureFor(this);
 
         internal void BeginTickBatch(int tick) => observations.BeginTickBatch(tick);
 
@@ -73,7 +73,7 @@ namespace SmarterCombatAI.Control
                     continue;
 
                 StartPreparation(prep, state, context.Tier, context.Tick, generation, context.Meter, requeued: false);
-                if (Failure == null)
+                if (state.InFlight)
                     state.Clock.Decided(context.Tick);
                 return true;
             }
@@ -95,7 +95,7 @@ namespace SmarterCombatAI.Control
             catch (Exception e)
             {
                 prep.Release();
-                Fail(state, "prepare", e);
+                BrainDirector.Instance.DecisionFailed(state, "prepare", e);
             }
             meter.AddSince(BudgetPart.Inputs, start);
         }
@@ -116,8 +116,9 @@ namespace SmarterCombatAI.Control
 
                 if (prep.Error != null)
                 {
-                    Fail(state, "prepare", prep.Error);
+                    Exception error = prep.Error;
                     prep.Release();
+                    BrainDirector.Instance.DecisionFailed(state, "prepare", error);
                     continue;
                 }
 
@@ -162,7 +163,7 @@ namespace SmarterCombatAI.Control
             catch (Exception e)
             {
                 worker.Release();
-                Fail(state, "decide", e);
+                BrainDirector.Instance.DecisionFailed(state, "decide", e);
             }
             finally
             {
@@ -179,36 +180,34 @@ namespace SmarterCombatAI.Control
                     continue;
 
                 BrainPawnState state = slot.State;
+                Exception error = slot.Error;
                 try
                 {
                     if (!slot.IsCurrent(generation) || Failure != null || !canDecide(state))
                         continue;
 
-                    if (slot.Error != null)
+                    if (error == null)
                     {
-                        Fail(state, "decide", slot.Error);
-                        continue;
+                        PolicyAction action = slot.ApplyNoise();
+                        if (ActionResolver.TryResolve(action, slot.Frame, out BrainDecision decision, out _)
+                            && TargetsStillValid(decision))
+                        {
+                            apply(state, decision, tick);
+                        }
                     }
-
-                    PolicyAction action = slot.ApplyNoise();
-                    if (ActionResolver.TryResolve(action, slot.Frame, out BrainDecision decision, out _)
-                        && TargetsStillValid(decision))
-                    {
-                        apply(state, decision, tick);
-                    }
+                }
+                catch (Exception e)
+                {
+                    error = e;
                 }
                 finally
                 {
                     slot.Release();
                 }
-            }
-        }
 
-        private void Fail(BrainPawnState state, string stage, Exception error)
-        {
-            Failure = "SCAModelFailed".Translate(error.Message);
-            Log.Error($"[SmarterCombatAI] {Name} failed to {stage} for {state.Pawn}: {error}");
-            BrainTrace.Simple(TraceKind.Error, state.Pawn, stage, note: error.Message);
+                if (error != null)
+                    BrainDirector.Instance.DecisionFailed(state, "decide", error);
+            }
         }
 
         private static bool TargetsStillValid(in BrainDecision decision)
@@ -295,46 +294,38 @@ namespace SmarterCombatAI.Control
                 return BrainDecision.Continue();
             }
 
-            try
+            long start = BudgetMeter.Now();
+            ObservationFrame observation = observations.Build(state.Pawn);
+            context.Meter.AddSince(BudgetPart.Inputs, start);
+
+            FrameBuffers buffers = observation.Buffers;
+            start = BudgetMeter.Now();
+            ActionSelection selection = context.Tier.Temperature > 1e-6f
+                ? ActionSelection.Sample(context.Tier.Temperature, context.Random)
+                : ActionSelection.Greedy;
+            PolicyAction action;
+            CombatInspection watcher = CombatInspection.Watching(state.Pawn);
+            if (watcher != null)
             {
-                long start = BudgetMeter.Now();
-                ObservationFrame observation = observations.Build(state.Pawn);
-                context.Meter.AddSince(BudgetPart.Inputs, start);
-
-                FrameBuffers buffers = observation.Buffers;
-                start = BudgetMeter.Now();
-                ActionSelection selection = context.Tier.Temperature > 1e-6f
-                    ? ActionSelection.Sample(context.Tier.Temperature, context.Random)
-                    : ActionSelection.Greedy;
-                PolicyAction action;
-                CombatInspection watcher = CombatInspection.Watching(state.Pawn);
-                if (watcher != null)
-                {
-                    action = actor.DecideForInspection(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection,
-                        inspected, out int count);
-                    watcher.ReadChoices(observation, inspected, count, context.Tick);
-                }
-                else
-                {
-                    action = actor.DecideForPlay(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection);
-                }
-                context.Meter.AddSince(BudgetPart.Forward, start);
-                ReplayHooks.RecordObservation(state, observations.Context, observation, action);
-
-                PolicyAction noisy = ExecutionNoise.Apply(context.Tier.ExecutionNoise, buffers.ActionMask, observation.Schema.Actions,
-                    context.Random, action);
-                if (!ActionResolver.TryResolve(noisy, observation, out BrainDecision decision, out string error))
-                {
-                    throw new ObservationException(error);
-                }
-
-                return decision;
+                action = actor.DecideForInspection(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection,
+                    inspected, out int count);
+                watcher.ReadChoices(observation, inspected, count, context.Tick);
             }
-            catch (Exception e)
+            else
             {
-                Failure = "SCAModelFailed".Translate(e.Message);
-                throw;
+                action = actor.DecideForPlay(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection);
             }
+            context.Meter.AddSince(BudgetPart.Forward, start);
+            ReplayHooks.RecordObservation(state, observations.Context, observation, action);
+
+            PolicyAction noisy = ExecutionNoise.Apply(context.Tier.ExecutionNoise, buffers.ActionMask, observation.Schema.Actions,
+                context.Random, action);
+            if (!ActionResolver.TryResolve(noisy, observation, out BrainDecision decision, out string error))
+            {
+                throw new ObservationException(error);
+            }
+
+            return decision;
         }
 
         /// <summary>Runs dummy passes at load time so Mono JIT-compiles inference before the first combat tick.</summary>

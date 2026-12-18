@@ -376,6 +376,8 @@ namespace SmarterCombatAI.Interface
             BrainDirector director = BrainDirector.Instance;
             if (director != null && director.Source == null && director.SourceStatus.Length > 0)
                 return director.SourceStatus;
+            if (BrainControl.StateOf(selected)?.RetryDecisionAt > now)
+                return "SCADecisionRetry".Translate();
 
             Seat seat = ControlTable.SeatOf(selected);
             if (seat == Seat.None)

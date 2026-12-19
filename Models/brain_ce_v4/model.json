@@ -17,7 +17,7 @@
     "file": "actor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 8667264,
-    "sha256": "6830e9deb2409ee93797fe59b3d2ab4f35c92fd808975a8d7b74f304efd7a123"
+    "sha256": "a252527b10a90e4e384dbe662e02439761ca79b996755a5de224007ee7ef93d7"
   },
   "schema": {
     "file": "schema.json",
@@ -30,7 +30,7 @@
     "bytes": 59476,
     "sha256": "5e98fc8ea54eda62644df7868afec128f25c00101ffe940ddafe98ef449bce26",
     "evidence": "the checkpoint's fingerprint rwobs-v4_ce_gear-cdea1736fa0e672e is FNV-1a over this schema's layout (v4_ce_gear:v13:8019:141:973:101:4x37:99:100:44:46:53:55:160:197)",
-    "librwsim": "rimworld-combat-ml 1040b3f (published)"
+    "librwsim": "rimworld-combat-ml 714fc54"
   },
   "action_law": {
     "selection": "greedy",
@@ -38,10 +38,10 @@
   },
   "source": {
     "host": "published",
-    "run": "v6.5-ce-dapo-spo",
-    "stage": "b2_spo_150u/soup3_100_125_150",
-    "update": 150,
-    "path": "v6.5-ce-dapo-spo/b2_spo_150u/soup3_100_125_150",
+    "run": "v6.10-ce-h2h-league",
+    "stage": "champion",
+    "update": 400,
+    "path": "v6.10-ce-h2h-league/champion",
     "checkpoint_metadata": {
       "arch_version": "2",
       "critic_conditional": "1",
@@ -54,37 +54,37 @@
       "n_world_layers": "3",
       "schema": "rwobs-v4_ce_gear-cdea1736fa0e672e",
       "soup_count": "3",
-      "soup_max_rel_l2": "0.004254",
-      "soup_min_cosine": "0.999991",
-      "soup_sources": "grandmaster_u100.safetensors,grandmaster_u125.safetensors,grandmaster_u150.safetensors",
+      "soup_max_rel_l2": "0.001958",
+      "soup_min_cosine": "0.999998",
+      "soup_sources": "grandmaster_u350.safetensors,grandmaster_u375.safetensors,grandmaster_u400.safetensors",
       "soup_weights": "0.3333,0.3333,0.3333",
-      "update": "150"
+      "update": "400"
     },
     "files": [
       {
         "file": "actor_csharp.bin",
         "bytes": 8667264,
-        "sha256": "6830e9deb2409ee93797fe59b3d2ab4f35c92fd808975a8d7b74f304efd7a123"
+        "sha256": "a252527b10a90e4e384dbe662e02439761ca79b996755a5de224007ee7ef93d7"
       },
       {
         "file": "actor.safetensors",
         "bytes": 8676582,
-        "sha256": "f0d490bd11e002e510a73ed73e526be3a867301c6cb445525f7057683671a61a",
+        "sha256": "d520c0ec4ba7c6193d69e4f5539705babd7c6ad1174232c6e8b6e418ba11b35c",
         "note": "every tensor equals actor_csharp.bin's, bit for bit"
       }
     ],
-    "trainer": "mlx-rl 28ac01e"
+    "trainer": "mlx-rl 9e69359"
   },
   "packaged": {
     "tool": "tools/BrainModels/brain_models.py",
-    "date": "2026-12-13T07:46:20Z"
+    "date": "2026-12-19T22:19:47Z"
   },
   "win_predictor": {
     "file": "win_predictor_csharp.bin",
     "format": "MLXRLW01",
     "bytes": 2072397,
-    "sha256": "2c05d1bf9681387b5ba3bf51c86eace01be6f334eb180699319819c41abb799d",
-    "source": "v6.5-ce-dapo-spo/b2_spo_150u/soup3_100_125_150/win_predictor",
+    "sha256": "4cb6227a320eb70c13e268017a4b18d386c5c64f2001cc7c8a3b2519c90228be",
+    "source": "v6.10-ce-h2h-league/champion/win_predictor",
     "evaluation": {
       "schema": "rwobs-v4_ce_gear-cdea1736fa0e672e",
       "network": {
@@ -97,19 +97,19 @@
         "parameters": 516806
       },
       "gate_passed": true,
-      "best_epoch": 1,
-      "platt_scale": 0.904456,
-      "platt_bias": 0.179705,
+      "best_epoch": 3,
+      "platt_scale": 0.74308,
+      "platt_bias": 0.0152735,
       "csharp_platt_folded": true,
       "holdout": {
-        "count": 50990,
-        "auc": 0.830176,
-        "ece_10bin": 0.0282491,
-        "brier": 0.164796,
-        "brier_skill": 0.318062,
-        "log_loss": 0.499391,
-        "log_loss_ratio": 0.73834,
-        "accuracy": 0.749716
+        "count": 51662,
+        "auc": 0.832552,
+        "ece_10bin": 0.0223051,
+        "brier": 0.163348,
+        "brier_skill": 0.321701,
+        "log_loss": 0.494498,
+        "log_loss_ratio": 0.732946,
+        "accuracy": 0.757597
       }
     },
     "network": {

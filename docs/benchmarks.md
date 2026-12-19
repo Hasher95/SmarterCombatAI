@@ -6,19 +6,19 @@
 
 The [RimWorld Combat Simulator](https://github.com/Pernasua/rimworld-combat-ml) pits each model against the standard AI under its own ruleset. The model uses Unshackled and always picks its highest-scoring legal action. The results describe these simulated fights. A colony’s layout, equipment and difficulty settings can change the outcome in a save.
 
-| Benchmark | [Vanilla Gear v6.9](../Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](../Models/brain_ce_v4/model.json) |
+| Benchmark | [Vanilla Gear v6.9](../Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.10](../Models/brain_ce_v4/model.json) |
 | --- | ---: | ---: |
-| Standard AI, 20 seeds | **73.5%** (720/980) | **64.2%** (398/620) |
-| Held-out seeds, 15 per scenario | **76.2%** (560/735) | **69.0%** (321/465) |
-| Timeouts, standard / held-out | 16 / 6 | 34 / 19 |
+| Standard AI, 20 seeds | **73.5%** (720/980) | **68.5%** (425/620) |
+| Held-out seeds, 15 per scenario | **76.2%** (560/735) | **69.5%** (323/465) |
+| Timeouts, standard / held-out | 16 / 6 | 44 / 30 |
 | C# decisions matching the FP32 trainer | 320/320 across 8 scenarios | 280/280 across 7 scenarios |
-| Win predictor holdout AUC | 0.8409 | 0.8302 |
-| Calibration error, 10 bins | 0.0310 | 0.0282 |
-| Win predictor accuracy | 76.2% on 52,361 frames | 75.0% on 50,990 frames |
+| Win predictor holdout AUC | 0.8409 | 0.8326 |
+| Calibration error, 10 bins | 0.0310 | 0.0223 |
+| Win predictor accuracy | 76.2% on 52,361 frames | 75.8% on 51,662 frames |
 
 Each seed produces two fights with the model playing both sides in turn. Manhunter packs have only a defender run. Timeouts count toward the total. The held-out run repeats the scenarios with seeds starting at 1,000.
 
-The vanilla results use FP32, the precision used by the C# mod. A separate Metal BF16 run won 725/980 fights (74.0%) with 15 timeouts. The CE results use BF16. The mod runs both actors on the CPU.
+Both models are evaluated in FP32, the precision used by the C# mod. On vanilla, a separate Metal BF16 run won 725/980 fights (74.0%) with 15 timeouts. Across five seed offsets (2,480 fights) and three unseen-base offsets (600 fights), Combat Extended Gear v6.10 won 2,117/3,080 fights (68.7%) against the standard AI versus 1,985/3,080 (64.4%) for v6.5, and beat v6.5 head-to-head in 644/1,198 fights (53.8% overall, 55.5% of decided fights). The mod runs both actors on the CPU.
 
 ## Vanilla Gear v6.9
 
@@ -55,38 +55,38 @@ The 25 scenarios below cover small skirmishes, raids, mechanoids and mixed group
 
 The [win predictor](model.md) estimates each side’s chances independently of the action choice. On the vanilla holdout it scored 0.1566 on the Brier scale, a 32.8% improvement over the constant baseline. Lower Brier scores mean the probabilities were closer to the actual outcomes.
 
-## Combat Extended Gear v6.5
+## Combat Extended Gear v6.10
 
 These 16 scenarios use Combat Extended rules for ammunition, reloads, armor and suppression.
 
 | Scenario | Win rate | Defender / West | Attacker / East | Timeouts |
 | --- | ---: | ---: | ---: | ---: |
-| `ce_raid_full_suite` | **92.5%** (37/40) | 19/20 | 18/20 | 0 |
-| `ce_raid_power_grid_killbox` | **87.5%** (35/40) | 15/20 | 20/20 | 0 |
-| `ce_raid_power_grid_killbox_hidden` | **82.5%** (33/40) | 15/20 | 18/20 | 0 |
-| `ce_duel_cover` | **75.0%** (30/40) | 16/20 | 14/20 | 0 |
-| `ce_raid_lantern_quay` | **75.0%** (30/40) | 17/20 | 13/20 | 0 |
-| `ce_raid_embrasure_bunker` | **70.0%** (28/40) | 10/20 | 18/20 | 0 |
-| `ce_mixed_mechanitor_skirmish` | **67.5%** (27/40) | 14/20 | 13/20 | 0 |
-| `ce_squad_4v4_fireteam` | **65.0%** (26/40) | 15/20 | 11/20 | 0 |
-| `ce_raid_orbital_ebon_hawk` | **62.5%** (25/40) | 19/20 | 6/20 | 10 |
-| `ce_raid_large_corner_fortress` | **60.0%** (24/40) | 20/20 | 4/20 | 2 |
-| `ce_raid_armory_suitup` | **60.0%** (24/40) | 20/20 | 4/20 | 2 |
-| `ce_cqb_center_drop` | **57.5%** (23/40) | 11/20 | 12/20 | 1 |
-| `ce_raid_manned_battery` | **50.0%** (20/40) | 9/20 | 11/20 | 0 |
-| `ce_raid_manhunter_pack` | **50.0%** (10/20) | 10/20 | N/A | 0 |
-| `ce_raid_orbital_breach` | **45.0%** (18/40) | 16/20 | 2/20 | 3 |
-| `ce_mech_skirmish` | **20.0%** (8/40) | 5/20 | 3/20 | 16 |
-| **Total** | **64.2%** (398/620) | 231/320 | 167/300 | **34** |
+| `ce_raid_power_grid_killbox` | **85.0%** (34/40) | 15/20 | 19/20 | 0 |
+| `ce_raid_power_grid_killbox_hidden` | **85.0%** (34/40) | 15/20 | 19/20 | 0 |
+| `ce_raid_manhunter_pack` | **80.0%** (16/20) | 16/20 | N/A | 0 |
+| `ce_cqb_center_drop` | **77.5%** (31/40) | 16/20 | 15/20 | 0 |
+| `ce_duel_cover` | **77.5%** (31/40) | 15/20 | 16/20 | 0 |
+| `ce_raid_armory_suitup` | **77.5%** (31/40) | 18/20 | 13/20 | 4 |
+| `ce_raid_full_suite` | **77.5%** (31/40) | 15/20 | 16/20 | 2 |
+| `ce_mixed_mechanitor_skirmish` | **72.5%** (29/40) | 14/20 | 15/20 | 0 |
+| `ce_raid_lantern_quay` | **72.5%** (29/40) | 15/20 | 14/20 | 3 |
+| `ce_raid_embrasure_bunker` | **70.0%** (28/40) | 9/20 | 19/20 | 0 |
+| `ce_squad_4v4_fireteam` | **65.0%** (26/40) | 13/20 | 13/20 | 0 |
+| `ce_raid_manned_battery` | **57.5%** (23/40) | 10/20 | 13/20 | 0 |
+| `ce_raid_orbital_breach` | **57.5%** (23/40) | 19/20 | 4/20 | 8 |
+| `ce_raid_orbital_ebon_hawk` | **57.5%** (23/40) | 17/20 | 6/20 | 7 |
+| `ce_raid_large_corner_fortress` | **50.0%** (20/40) | 17/20 | 3/20 | 4 |
+| `ce_mech_skirmish` | **40.0%** (16/40) | 10/20 | 6/20 | 16 |
+| **Total** | **68.5%** (425/620) | 234/320 | 191/300 | **44** |
 
-### Win predictor (`v5_geo`, 4,096 episodes, 50,990 holdout frames)
+### Win predictor (`v5_geo`, 4,096 episodes, 51,662 holdout frames)
 
 | Phase | Frames | AUC | ECE (10-bin) | Brier | Accuracy |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Early (tick < 600) | 20,467 | 0.7783 | 0.0271 | 0.1874 | 71.1% |
-| Mid (600–1,799) | 17,466 | 0.8247 | 0.0330 | 0.1660 | 74.4% |
-| Late (tick >= 1,800) | 13,057 | 0.9045 | 0.0532 | 0.1277 | 81.7% |
-| **Overall holdout** | **50,990** | **0.8302** | **0.0282** | **0.1648** | **75.0%** |
+| Early (tick < 600) | 20,871 | 0.7974 | 0.0255 | 0.1786 | 74.0% |
+| Mid (600–1,799) | 17,625 | 0.8470 | 0.0274 | 0.1530 | 77.3% |
+| Late (tick >= 1,800) | 13,166 | 0.8628 | 0.0510 | 0.1529 | 76.6% |
+| **Overall holdout** | **51,662** | **0.8326** | **0.0223** | **0.1633** | **75.8%** |
 
 ## Live raid tests with Vanilla Gear v6.9
 

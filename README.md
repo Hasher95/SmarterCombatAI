@@ -108,17 +108,17 @@ The actor uses **cross-attention** to relate each destination to the battlefield
 
 ### Bundled models
 
-| Model specification | [Vanilla Gear v6.9](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.5](Models/brain_ce_v4/model.json) |
+| Model specification | [Vanilla Gear v6.9](Models/brain_vanilla_v4/model.json) | [Combat Extended Gear v6.10](Models/brain_ce_v4/model.json) |
 | --- | ---: | ---: |
 | Input schema | [`v4_gear` v12](Models/brain_vanilla_v4/schema.json) | [`v4_ce_gear` v13](Models/brain_ce_v4/schema.json) |
 | Input features per decision | 7,417 | 8,019 |
 | Action mask entries | 893 | 973 |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Win predictor parameters | 510,406 | 516,806 |
-| Win rate vs the standard AI for each ruleset | **73.5%** (720/980) | **64.2%** (398/620) |
+| Win rate vs the standard AI for each ruleset | **73.5%** (720/980) | **68.5%** (425/620) |
 | C# actions matching the trainer | 320/320 | 280/280 |
-| Held-out seeds vs RimWorld AI | **76.2%** (560/735) | **69.0%** (321/465) |
-| Win predictor holdout AUC / ECE | **0.8409** / **0.0310** | **0.8302** / **0.0282** |
+| Held-out seeds vs RimWorld AI | **76.2%** (560/735) | **69.5%** (323/465) |
+| Win predictor holdout AUC / ECE | **0.8409** / **0.0310** | **0.8326** / **0.0223** |
 
 These are simulated fights on Unshackled. Each model plays both sides against the standard AI where the scenario allows it. See the [scenario results and test conditions](docs/benchmarks.md) for the breakdown.
 

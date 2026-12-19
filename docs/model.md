@@ -26,14 +26,14 @@ flowchart TD
 
 ## Default models
 
-| | Vanilla Gear v6.9 | Combat Extended Gear v6.5 |
+| | Vanilla Gear v6.9 | Combat Extended Gear v6.10 |
 | --- | ---: | ---: |
 | Input schema | [`v4_gear`, version 12](../Models/brain_vanilla_v4/schema.json) | [`v4_ce_gear`, version 13](../Models/brain_ce_v4/schema.json) |
 | Actor parameters | 2,155,917 | 2,164,557 |
 | Predictor parameters | 510,406 | 516,806 |
-| Win rate vs standard AI | 73.5% (720/980) | 64.2% (398/620) |
-| Held-out seeds | 76.2% (560/735) | 69.0% (321/465) |
-| Win predictor AUC / ECE | 0.8409 / 0.0310 | 0.8302 / 0.0282 |
+| Win rate vs standard AI | 73.5% (720/980) | 68.5% (425/620) |
+| Held-out seeds | 76.2% (560/735) | 69.5% (323/465) |
+| Win predictor AUC / ECE | 0.8409 / 0.0310 | 0.8326 / 0.0223 |
 | Training and export details | [Vanilla manifest](../Models/brain_vanilla_v4/model.json) | [CE manifest](../Models/brain_ce_v4/model.json) |
 
 The download includes one model per ruleset. Both support outfit stands and loose apparel. CE Gear also handles ammunition, stabilization and extra attack modes. Full scenario-by-scenario certification results live in [benchmarks.md](benchmarks.md).
@@ -54,7 +54,7 @@ Earlier policies used **behavior cloning** to learn from examples of changing ge
 
 Both models then trained through **pure reinforcement learning** using KL-matched Simple Policy Optimization (SPO). The reward includes the outcome, allied casualties and role-specific costs such as damage to a defended base. Discounting favors an earlier win without making a delayed loss more attractive.
 
-Vanilla Gear v6.9 combines the weights of two trained policies, 35% from the v6.9 run and 65% from v6.8. CE Gear v6.5 averages three late checkpoints. Each blend runs as a single actor in the game.
+Vanilla Gear v6.9 combines the weights of two trained policies, 35% from the v6.9 run and 65% from v6.8. CE Gear v6.10 averages three late checkpoints from an elite-league training run. Each blend runs as a single actor in the game.
 
 During training a **critic** estimated future reward across 51 bins from −1 to 3, using the scenario type, team and opponent category as extra context. The game leaves the critic out of the decision loop. The game runs a single C# actor forward pass per decision.
 
@@ -121,7 +121,7 @@ The trainer assigns each fight to one dataset split. This keeps earlier decision
 | Simulator holdout | Decisions | ROC AUC | Calibration error, 10 bins |
 | --- | ---: | ---: | ---: |
 | Vanilla Gear v6.9 | 52,361 | 0.8409 | 3.10% |
-| CE Gear v6.5 | 50,990 | 0.8302 | 2.82% |
+| CE Gear v6.10 | 51,662 | 0.8326 | 2.23% |
 
 AUC measures how well the predictor ranks wins above losses. Calibration error measures how closely predicted probabilities match observed win rates across bins. These results come from the simulator. Accuracy in a particular modded colony is unknown.
 

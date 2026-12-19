@@ -385,6 +385,8 @@ namespace SmarterCombatAI.Observation
             return free.Acquire(map, this, tick);
         }
 
+        public ReadOnlySpan<int> OccupiedCells => stampedPawnCells.AsSpan(0, stampedPawnCellCount);
+
         public void InvalidateStandingPawns() => standingPawnTick = -1;
 
         /// <summary>Stamps all spawned pawns (standing and downed) onto flat occupancy arrays once per tick batch.</summary>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -22,9 +21,10 @@ namespace SmarterCombatAI.Observation
         public readonly int[] FencePathGrid;
         public readonly byte[] AvoidGrid;
         public bool HasMapAvoidGrid { get; private set; }
-        public int[] StandingPawnCells = new int[256];
-        public int[] StandingPawnIds = new int[256];
-        public int StandingPawnCount;
+        public readonly byte[] StandingPawnCount;
+        public readonly int[] StandingPawnId;
+        private int[] occupied = new int[256];
+        private int occupiedCount;
 
         private int pathVersion = -1;
         private int avoidVersion = -1;
@@ -39,6 +39,8 @@ namespace SmarterCombatAI.Observation
             NormalPathGrid = new int[mirror.Cells];
             FencePathGrid = new int[mirror.Cells];
             AvoidGrid = new byte[mirror.Cells];
+            StandingPawnCount = new byte[mirror.Cells];
+            StandingPawnId = new int[mirror.Cells];
         }
 
         public MapTickSnapshot Acquire(Map map, MapGeometryMirror mirror, int tick)
@@ -51,13 +53,17 @@ namespace SmarterCombatAI.Observation
                 Tick = -1;
                 Geometry.Refresh(mirror);
                 RefreshPathCosts(map, mirror, tick);
-                CapturePawns(map);
+                CapturePawns(mirror, tick);
                 Tick = tick;
             }
 
             Readers++;
             return this;
         }
+
+        public bool Matches(MapGeometryMirror mirror) =>
+            pathVersion == mirror.PathGridVersion && (!HasMapAvoidGrid || avoidVersion == mirror.AvoidGridVersion) &&
+            Geometry.Matches(mirror);
 
         public void Release()
         {
@@ -103,61 +109,23 @@ namespace SmarterCombatAI.Observation
             new ReadOnlySpan<T>(data, source.Length).CopyTo(destination);
         }
 
-        private void CapturePawns(Map map)
+        private void CapturePawns(MapGeometryMirror mirror, int tick)
         {
-            int w = SizeX;
-            int h = SizeZ;
-            StandingPawnCount = 0;
-            List<Thing> pawns = map.listerThings.ThingsInGroup(ThingRequestGroup.Pawn);
-            for (int i = 0; i < pawns.Count; i++)
+            mirror.SyncStandingPawns(tick);
+            for (int i = 0; i < occupiedCount; i++)
+                StandingPawnCount[occupied[i]] = 0;
+
+            ReadOnlySpan<int> cells = mirror.OccupiedCells;
+            if (occupied.Length < cells.Length)
+                Array.Resize(ref occupied, cells.Length * 2);
+            occupiedCount = cells.Length;
+            cells.CopyTo(occupied);
+
+            foreach (int cell in cells)
             {
-                if (!(pawns[i] is Pawn p) || !p.Spawned || p.Dead || p.Downed)
-                {
-                    continue;
-                }
-
-                IntVec2 size = p.def.size;
-                int pid = p.thingIDNumber;
-                if (size.x == 1 && size.z == 1)
-                {
-                    IntVec3 pos = p.Position;
-                    if ((uint)pos.x < (uint)w && (uint)pos.z < (uint)h)
-                    {
-                        AddStandingPawnCell(pos.z * w + pos.x, pid);
-                    }
-                }
-                else
-                {
-                    CellRect rect = p.OccupiedRect();
-                    int minX = Math.Max(0, rect.minX);
-                    int maxX = Math.Min(w - 1, rect.maxX);
-                    int minZ = Math.Max(0, rect.minZ);
-                    int maxZ = Math.Min(h - 1, rect.maxZ);
-                    for (int z = minZ; z <= maxZ; z++)
-                    {
-                        int row = z * w;
-                        for (int x = minX; x <= maxX; x++)
-                        {
-                            AddStandingPawnCell(row + x, pid);
-                        }
-                    }
-                }
+                StandingPawnCount[cell] = mirror.StandingPawnCount[cell];
+                StandingPawnId[cell] = mirror.StandingPawnId[cell];
             }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void AddStandingPawnCell(int cellIdx, int pawnId)
-        {
-            if (StandingPawnCount == StandingPawnCells.Length)
-            {
-                int nextLen = StandingPawnCells.Length * 2;
-                Array.Resize(ref StandingPawnCells, nextLen);
-                Array.Resize(ref StandingPawnIds, nextLen);
-            }
-
-            StandingPawnCells[StandingPawnCount] = cellIdx;
-            StandingPawnIds[StandingPawnCount] = pawnId;
-            StandingPawnCount++;
         }
     }
 
@@ -192,6 +160,10 @@ namespace SmarterCombatAI.Observation
             IsDoor = new byte[mirror.Cells];
             NonStandableStatic = new byte[mirror.Cells];
         }
+
+        public bool Matches(MapGeometryMirror mirror) =>
+            LosVersion == mirror.LosVersion && CoverVersion == mirror.CoverVersion &&
+            edificeVersion == mirror.PathEdificeVersion && nonStandableVersion == mirror.NonStandableVersion;
 
         public void Refresh(MapGeometryMirror mirror)
         {

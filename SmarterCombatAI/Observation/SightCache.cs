@@ -10,7 +10,7 @@ namespace SmarterCombatAI.Observation
     /// <see cref="MapGeometryMirror"/>'s O(1)-maintained flat grids and an epoch-stamped direct-mapped
     /// cache with zero heap allocations and independent LOS vs. cover invalidation.
     /// </summary>
-    public sealed class SightCache
+    public sealed class SightCache : ICandidateSight
     {
         private const int TableSize = 1 << 15; // 32,768 slots (~512 KB)
         private const int TableMask = TableSize - 1;
@@ -117,7 +117,7 @@ namespace SmarterCombatAI.Observation
 
         /// <summary>Exact zero-allocation equivalent of GenSight.LineOfSight(start, end, map, skipFirstCell: true).</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool DirectLineOfSight(IntVec3 start, IntVec3 end) => mirror.LineOfSightSkipFirst(start, end);
+        public bool DirectLineOfSight(IntVec3 start, IntVec3 end) => mirror.LineOfSightSkipFirst(start, end);
 
         /// <summary>Exact zero-allocation equivalent of CoverUtility.CalculateOverallBlockChance(to, source, map).</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

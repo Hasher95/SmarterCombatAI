@@ -169,7 +169,7 @@ namespace SmarterCombatAI.Observation
 
             if (CanAct)
             {
-                if (prep != null && prep.CanAct && prep.HasReached && prep.Map == Map && prep.StartPos == pawn.Position)
+                if (prep != null && prep.CanUseTravel(pawn))
                 {
                     Travel.AdoptPrepared(prep);
                 }

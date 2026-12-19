@@ -134,33 +134,40 @@ namespace SmarterCombatAI.Observation
             int tick = Find.TickManager.TicksGame;
             Frame.Begin(pawn, tick);
             PawnCache.BeginBuild(pawn.MapHeld, tick);
-            Context.Build(pawn, PawnCache, prep);
-            Targets.Collect(Context);
-            FillSlots();
-            ref PawnSnapshot selfSnap = ref PawnCache.Get(pawn, this, isSelf: true);
-            MyWeapon = selfSnap.Weapon;
-            MyArmor = selfSnap.Armor;
-            MyCeArmor = selfSnap.CeArmor;
-            MyCeState = selfSnap.CeState;
-            MyDownStats = selfSnap.DownStats;
-            ComputeTeammateAims();
-            long contextDone = Stopwatch.GetTimestamp();
-            candidates.Build(this, prep);
-            long candidatesDone = Stopwatch.GetTimestamp();
-            AttackMask.Fill(Context, Targets, Frame);
-            ActionMasks.Write(Context, Frame);
-            long masksDone = Stopwatch.GetTimestamp();
-            abilities.Build(this);
-            long abilitiesDone = Stopwatch.GetTimestamp();
-            self.Write(this);
-            context.Write(this);
-            verbs.Write(this);
-            teammates.Write(this);
-            enemies.Write(this);
-            structures.Write(this);
-            hazards.Write(this);
-            cellTargets.Write(this);
-            Context.Travel.ClearPrepared();
+            long contextDone, candidatesDone, masksDone, abilitiesDone;
+            try
+            {
+                Context.Build(pawn, PawnCache, prep);
+                Targets.Collect(Context);
+                FillSlots();
+                ref PawnSnapshot selfSnap = ref PawnCache.Get(pawn, this, isSelf: true);
+                MyWeapon = selfSnap.Weapon;
+                MyArmor = selfSnap.Armor;
+                MyCeArmor = selfSnap.CeArmor;
+                MyCeState = selfSnap.CeState;
+                MyDownStats = selfSnap.DownStats;
+                ComputeTeammateAims(Context);
+                contextDone = Stopwatch.GetTimestamp();
+                candidates.Build(this, prep);
+                candidatesDone = Stopwatch.GetTimestamp();
+                AttackMask.Fill(Context, Targets, Frame);
+                ActionMasks.Write(Context, Frame);
+                masksDone = Stopwatch.GetTimestamp();
+                abilities.Build(this);
+                abilitiesDone = Stopwatch.GetTimestamp();
+                self.Write(this);
+                context.Write(this);
+                verbs.Write(this);
+                teammates.Write(this);
+                enemies.Write(this);
+                structures.Write(this);
+                hazards.Write(this);
+                cellTargets.Write(this);
+            }
+            finally
+            {
+                Context.Travel.ClearPrepared();
+            }
             LastTimes = new BuildTimes
             {
                 Context = contextDone - start,
@@ -179,9 +186,9 @@ namespace SmarterCombatAI.Observation
             Context.Dispose();
         }
 
-        private void ComputeTeammateAims()
+        internal void ComputeTeammateAims(DecisionContext context)
         {
-            List<Pawn> mates = Context.Teammates;
+            List<Pawn> mates = context.Teammates;
             int count = mates.Count < TeammateAims.Length ? mates.Count : TeammateAims.Length;
             for (int i = 0; i < count; i++)
             {
@@ -193,7 +200,7 @@ namespace SmarterCombatAI.Observation
                 }
 
                 Thing aim = PawnReader.AimTarget(mate);
-                if (aim == null && Context.Tier.SeeIntents && BrainControl.IsControlled(mate))
+                if (aim == null && context.Tier.SeeIntents && BrainControl.IsControlled(mate))
                 {
                     BrainIntent intent = BrainControl.Intent(mate);
                     if (intent.Kind == IntentKind.Attack)

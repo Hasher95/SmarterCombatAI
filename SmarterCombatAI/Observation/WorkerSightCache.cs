@@ -5,7 +5,7 @@ using Verse;
 namespace SmarterCombatAI.Observation
 {
     /// <summary>Thread-local direct-mapped LOS and cover cache backed by an immutable GeometrySnapshot.</summary>
-    internal sealed class WorkerSightCache
+    internal sealed class WorkerSightCache : ICandidateSight
     {
         private const int TableSize = 1 << 15;
         private const int TableMask = TableSize - 1;

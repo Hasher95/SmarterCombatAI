@@ -18,11 +18,11 @@ namespace SmarterCombatAI.Control
     public sealed class ModelDecisionSource : IDecisionSource, IDisposable
     {
         private readonly ActorInference actor;
-        private readonly ObservationBuilder observations;
+        private ObservationBuilder observations;
         private readonly ScoredAction[] inspected = new ScoredAction[4];
         private readonly AsyncWorkerSlot[] workers;
         private readonly PrepWorkerSlot[] prepWorkers;
-        private readonly DecisionContext prepScratchContext = new DecisionContext();
+        private DecisionContext prepScratchContext = new DecisionContext();
 
         public ModelDecisionSource(ModelFolder model)
         {
@@ -358,13 +358,35 @@ namespace SmarterCombatAI.Control
             buffers.Clear();
         }
 
-        public void Dispose()
+        // ModelHost keeps the trained actor between games. Never keep pawns from a removed
+        // map in a ready worker slot, the last observation or the preparation context.
+        internal void ResetObservations(Map removed = null)
+        {
+            ReleaseWorkers(removed);
+            ObservationSchema schema = observations.Schema;
+            observations.Dispose();
+            prepScratchContext.Dispose();
+            observations = new ObservationBuilder(schema);
+            prepScratchContext = new DecisionContext();
+        }
+
+        private void ReleaseWorkers(Map removed)
         {
             foreach (PrepWorkerSlot prep in prepWorkers)
-                prep.WaitAndRelease();
+            {
+                if (removed == null || prep.Map == removed)
+                    prep.WaitAndRelease();
+            }
             foreach (AsyncWorkerSlot worker in workers)
-                worker.WaitAndRelease();
+            {
+                if (removed == null || worker.Map == removed)
+                    worker.WaitAndRelease();
+            }
+        }
 
+        public void Dispose()
+        {
+            ReleaseWorkers(null);
             prepScratchContext.Dispose();
             observations.Dispose();
         }

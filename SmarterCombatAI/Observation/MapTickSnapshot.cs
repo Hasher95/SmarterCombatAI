@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Verse;
@@ -133,16 +132,11 @@ namespace SmarterCombatAI.Observation
     {
         // Shared by snapshots from the same map, without keeping the live map alive.
         public readonly object MapKey;
-        public readonly int SizeX;
-        public readonly int SizeZ;
+        public readonly SightGrid Sight;
         public int LosVersion { get; private set; } = -1;
         public int CoverVersion { get; private set; } = -1;
         private int edificeVersion = -1;
         private int nonStandableVersion = -1;
-        public readonly byte[] CanSeeOver;
-        public readonly byte[] HasCover;
-        public readonly float[] CoverBlock;
-        public readonly byte[] AdjCoverCount;
         public readonly byte[] EdificeBlocksCorner;
         public readonly byte[] IsDoor;
         public readonly byte[] NonStandableStatic;
@@ -150,12 +144,7 @@ namespace SmarterCombatAI.Observation
         public GeometrySnapshot(MapGeometryMirror mirror, object mapKey)
         {
             MapKey = mapKey;
-            SizeX = mirror.SizeX;
-            SizeZ = mirror.SizeZ;
-            CanSeeOver = new byte[mirror.Cells];
-            HasCover = new byte[mirror.Cells];
-            CoverBlock = new float[mirror.Cells];
-            AdjCoverCount = new byte[mirror.Cells];
+            Sight = new SightGrid(mirror.SizeX, mirror.SizeZ);
             EdificeBlocksCorner = new byte[mirror.Cells];
             IsDoor = new byte[mirror.Cells];
             NonStandableStatic = new byte[mirror.Cells];
@@ -169,15 +158,15 @@ namespace SmarterCombatAI.Observation
         {
             if (LosVersion != mirror.LosVersion)
             {
-                mirror.CanSeeOver.CopyTo(CanSeeOver, 0);
-                mirror.HasCover.CopyTo(HasCover, 0);
-                mirror.AdjCoverCount.CopyTo(AdjCoverCount, 0);
+                mirror.Sight.CanSeeOver.CopyTo(Sight.CanSeeOver, 0);
+                mirror.Sight.HasCover.CopyTo(Sight.HasCover, 0);
+                mirror.Sight.AdjCoverCount.CopyTo(Sight.AdjCoverCount, 0);
                 LosVersion = mirror.LosVersion;
             }
 
             if (CoverVersion != mirror.CoverVersion)
             {
-                mirror.CoverBlock.CopyTo(CoverBlock, 0);
+                mirror.Sight.CoverBlock.CopyTo(Sight.CoverBlock, 0);
                 CoverVersion = mirror.CoverVersion;
             }
 
@@ -194,17 +183,5 @@ namespace SmarterCombatAI.Observation
                 nonStandableVersion = mirror.NonStandableVersion;
             }
         }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool LineOfSightSkipFirst(IntVec3 start, IntVec3 end) =>
-            MapGeometryMirror.LineOfSightSkipFirst(CanSeeOver, SizeX, SizeZ, start, end);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool CellCanSeeCell(IntVec3 source, IntVec3 dest) =>
-            MapGeometryMirror.CellCanSeeCell(CanSeeOver, HasCover, SizeX, SizeZ, source, dest);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public float CalculateCellBlockChance(IntVec3 shooter, IntVec3 target) =>
-            MapGeometryMirror.CalculateCellBlockChance(HasCover, CoverBlock, AdjCoverCount, SizeX, SizeZ, shooter, target);
     }
 }

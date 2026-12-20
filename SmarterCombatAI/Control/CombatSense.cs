@@ -36,13 +36,8 @@ namespace SmarterCombatAI.Control
             float nearestSquared = float.PositiveInfinity;
             foreach (IAttackTarget target in map.attackTargetsCache.TargetsHostileToFaction(faction))
             {
-                Thing thing = target.Thing;
-                if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, faction))
-                {
-                    continue;
-                }
-
-                if (thing is Pawn other && (other.Downed || IsPeacefulColonyNonCombatant(other, tick, engagementMemoryTicks)))
+                Thing thing = ActiveThreat(target, faction, tick, engagementMemoryTicks);
+                if (thing == null)
                 {
                     continue;
                 }
@@ -59,7 +54,7 @@ namespace SmarterCombatAI.Control
                 }
             }
 
-            signals.NearestThreatDistance = float.IsPositiveInfinity(nearestSquared) ? float.PositiveInfinity : (float)System.Math.Sqrt(nearestSquared);
+            signals.NearestThreatDistance = (float)System.Math.Sqrt(nearestSquared);
             return signals;
         }
 
@@ -78,18 +73,10 @@ namespace SmarterCombatAI.Control
 
             foreach (IAttackTarget target in map.attackTargetsCache.TargetsHostileToFaction(faction))
             {
-                Thing thing = target.Thing;
-                if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, faction))
+                if (ActiveThreat(target, faction, tick, engagementMemoryTicks) != null)
                 {
-                    continue;
+                    return true;
                 }
-
-                if (thing is Pawn other && (other.Downed || IsPeacefulColonyNonCombatant(other, tick, engagementMemoryTicks)))
-                {
-                    continue;
-                }
-
-                return true;
             }
 
             return false;
@@ -110,19 +97,28 @@ namespace SmarterCombatAI.Control
 
             foreach (IAttackTarget target in map.attackTargetsCache.TargetsHostileToFaction(faction))
             {
-                Thing thing = target.Thing;
-                if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, faction))
+                Thing threat = ActiveThreat(target, faction, tick, engagementMemoryTicks);
+                if (threat != null)
                 {
-                    continue;
+                    dest.Add(threat);
                 }
-
-                if (thing is Pawn other && (other.Downed || IsPeacefulColonyNonCombatant(other, tick, engagementMemoryTicks)))
-                {
-                    continue;
-                }
-
-                dest.Add(thing);
             }
+        }
+
+        internal static Thing ActiveThreat(IAttackTarget target, Faction faction, int tick, int engagementMemoryTicks)
+        {
+            Thing thing = target.Thing;
+            if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, faction))
+            {
+                return null;
+            }
+
+            if (thing is Pawn pawn && (pawn.Downed || IsPeacefulColonyNonCombatant(pawn, tick, engagementMemoryTicks)))
+            {
+                return null;
+            }
+
+            return thing;
         }
 
         /// <summary>The nearest hostile pawn that is an active threat and not downed, or null.</summary>

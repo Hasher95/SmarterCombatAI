@@ -393,10 +393,10 @@ namespace SmarterCombatAI.Observation.Families
             w.Flag(canMeleeNow, AttackMask.Allows(builder.Frame, "enemy", row, "melee"));
             MapGeometryMirror mirror = builder.Sight.Mirror;
             bool enemyCanSeeOver = mirror != null
-                ? mirror.CanSeeOver[enemy.Position.z * mirror.SizeX + enemy.Position.x] != 0
+                ? mirror.Sight.CanSeeOver[enemy.Position.z * mirror.SizeX + enemy.Position.x] != 0
                 : enemy.Position.CanBeSeenOver(map);
             bool selfCanSeeOver = mirror != null
-                ? mirror.CanSeeOver[pawn.Position.z * mirror.SizeX + pawn.Position.x] != 0
+                ? mirror.Sight.CanSeeOver[pawn.Position.z * mirror.SizeX + pawn.Position.x] != 0
                 : pawn.Position.CanBeSeenOver(map);
             bool enemySeesMe = enemyCanSeeOver && selfCanSeeOver
                 ? builder.Sight.SeesFrom(enemy.Position, pawn.Position)

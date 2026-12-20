@@ -106,9 +106,7 @@ namespace SmarterCombatAI.Observation
 
             bool reachable = (patient == doctor)
                 || (ctx != null && AttackMask.FloodTouches(ctx, patient))
-                || (MapGeometryMirror.For(doctor.Map)?.FastCanReach(doctor, patient, PathEndMode.ClosestTouch,
-                    TraverseParms.For(doctor, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? doctor.CanReach(patient, PathEndMode.ClosestTouch, Danger.Deadly));
+                || CombatReachability.CanReach(doctor, patient, PathEndMode.ClosestTouch);
             if (!reachable)
             {
                 return false;
@@ -185,9 +183,7 @@ namespace SmarterCombatAI.Observation
             }
 
             bool reachable = (ctx != null && AttackMask.FloodTouches(ctx, target))
-                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, target, PathEndMode.Touch,
-                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? pawn.CanReach(target, PathEndMode.Touch, Danger.Deadly));
+                || CombatReachability.CanReach(pawn, target, PathEndMode.Touch);
             return reachable && target.GetAttachment(ThingDefOf.Fire) != null;
         }
 
@@ -212,9 +208,7 @@ namespace SmarterCombatAI.Observation
             }
 
             bool reachable = (ctx != null && AttackMask.FloodTouches(ctx, takee))
-                || (MapGeometryMirror.For(carrier.Map)?.FastCanReach(carrier, takee, PathEndMode.ClosestTouch,
-                    TraverseParms.For(carrier, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? carrier.CanReach(takee, PathEndMode.ClosestTouch, Danger.Deadly));
+                || CombatReachability.CanReach(carrier, takee, PathEndMode.ClosestTouch);
             if (!reachable || carrier.carryTracker.MaxStackSpaceEver(takee.def) <= 0)
             {
                 return false;

@@ -573,8 +573,7 @@ namespace SmarterCombatAI.Observation
                         {
                             hit = true;
                         }
-                        else if (mirror.FastCanReach(pawn, objective, PathEndMode.OnCell,
-                            TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false)))
+                        else if (CombatReachability.CanReach(pawn, objective, PathEndMode.OnCell))
                         {
                             // An unrelated door closed elsewhere; the objective is still directly reachable.
                             entry.DoorCloseVersion = doorCloseVer;

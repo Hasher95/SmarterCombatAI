@@ -10,39 +10,25 @@ using Verse.AI;
 namespace SmarterCombatAI.Control
 {
     /// <summary>
-    /// Lets undrafted, brain-controlled player colonists continue normal peacetime work (crafting,
-    /// cooking, hauling, eating, sleeping) inside a sealed safe shelter whenever the combat brain
-    /// emergently holds Idle (or settles inside an enclosed non-embrasure room with no LOS to any
-    /// hostile), while keeping exterior doors facing hostiles forbidden so colonists never step out
-    /// into the threat.
-    ///
-    /// Zero hardcoded threat types: this works identically for manhunters, distant raids, or any
-    /// other threat when the model chooses to hunker down behind closed doors. The moment the brain
-    /// issues an active combat order or the shelter is breached, peacetime work is interrupted and
-    /// combat control resumes immediately.
-    ///
-    /// Thread-safety: <see cref="IsDoorForbidden"/> may be called from Unity job worker threads
-    /// (RimWorld 1.7 PathGridDoorsBlockedJob), so it reads only an atomically swapped immutable
-    /// snapshot and never mutates dictionaries or touches Map state.
+    /// Lets a controlled colonist keep working in a secure room. Pathfinding workers only read
+    /// the published door IDs, never the map's regions or a mutable collection.
     /// </summary>
     internal static class ShelteredWork
     {
         private const int CacheLifetimeTicks = 30;
 
-        private sealed class MapShelterSnapshot
+        internal sealed class MapShelterSnapshot
         {
             public readonly int Tick;
-            public readonly int GeometryVersion;
             public readonly HashSet<Region> HostileRegions;
             public readonly HashSet<int> ExteriorDoorIds;
             public readonly List<IntVec3> HostilePositions;
             public readonly bool HasHostiles;
 
-            public MapShelterSnapshot(int tick, int geometryVersion, HashSet<Region> hostileRegions,
+            public MapShelterSnapshot(int tick, HashSet<Region> hostileRegions,
                 HashSet<int> exteriorDoorIds, List<IntVec3> hostilePositions)
             {
                 Tick = tick;
-                GeometryVersion = geometryVersion;
                 HostileRegions = hostileRegions;
                 ExteriorDoorIds = exteriorDoorIds;
                 HostilePositions = hostilePositions;
@@ -50,8 +36,6 @@ namespace SmarterCombatAI.Control
             }
         }
 
-        private static readonly Dictionary<int, MapShelterSnapshot> MapSnapshots = new Dictionary<int, MapShelterSnapshot>(4);
-        private static readonly Dictionary<int, int> MapVersions = new Dictionary<int, int>(4);
         private static readonly Dictionary<int, HashSet<int>> EmptyActive = new Dictionary<int, HashSet<int>>(0);
 
         // Atomically swapped immutable map: pawn.thingIDNumber -> immutable ExteriorDoorIds set.
@@ -76,22 +60,17 @@ namespace SmarterCombatAI.Control
 
         internal static void ResetStaticCache()
         {
-            MapSnapshots.Clear();
-            MapVersions.Clear();
             activeDoorBlocks = EmptyActive;
             activeCount = 0;
         }
 
         internal static void InvalidateMap(Map map)
         {
-            if (map == null)
+            CombatMap combat = map?.GetComponent<CombatMap>();
+            if (combat != null)
             {
-                return;
+                combat.Shelter = null;
             }
-
-            int id = map.uniqueID;
-            MapVersions.TryGetValue(id, out int v);
-            MapVersions[id] = v + 1;
         }
 
         internal static bool IsActive(Pawn pawn)
@@ -328,11 +307,9 @@ namespace SmarterCombatAI.Control
 
         private static MapShelterSnapshot GetOrBuildSnapshot(Map map, Faction playerFaction, int tick)
         {
-            int mapId = map.uniqueID;
-            MapVersions.TryGetValue(mapId, out int version);
-            if (MapSnapshots.TryGetValue(mapId, out MapShelterSnapshot cached)
-                && cached.GeometryVersion == version
-                && tick - cached.Tick < CacheLifetimeTicks)
+            CombatMap combat = map.GetComponent<CombatMap>();
+            MapShelterSnapshot cached = combat.Shelter;
+            if (cached != null && tick >= cached.Tick && tick - cached.Tick < CacheLifetimeTicks)
             {
                 return cached;
             }
@@ -347,13 +324,8 @@ namespace SmarterCombatAI.Control
 
             foreach (IAttackTarget target in map.attackTargetsCache.TargetsHostileToFaction(playerFaction))
             {
-                Thing thing = target.Thing;
-                if (thing == null || !thing.Spawned || !GenHostility.IsActiveThreatTo(target, playerFaction))
-                {
-                    continue;
-                }
-
-                if (thing is Pawn other && (other.Downed || CombatSense.IsPeacefulColonyNonCombatant(other, tick, engagementMemory)))
+                Thing thing = CombatSense.ActiveThreat(target, playerFaction, tick, engagementMemory);
+                if (thing == null)
                 {
                     continue;
                 }
@@ -417,8 +389,8 @@ namespace SmarterCombatAI.Control
                 }
             }
 
-            var built = new MapShelterSnapshot(tick, version, hostileRegions, exteriorDoorIds, hostilePositions);
-            MapSnapshots[mapId] = built;
+            var built = new MapShelterSnapshot(tick, hostileRegions, exteriorDoorIds, hostilePositions);
+            combat.Shelter = built;
             return built;
         }
 

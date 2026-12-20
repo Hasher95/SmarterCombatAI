@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using RimWorld;
-using SmarterCombatAI.Replay;
 using SmarterCombatAI.Brain.Control;
-using SmarterCombatAI.Interface;
 using SmarterCombatAI.Demos;
+using SmarterCombatAI.Interface;
 using SmarterCombatAI.Observation;
+using SmarterCombatAI.Replay;
 using SmarterCombatAI.Settings;
 using UnityEngine;
 using Verse;
@@ -15,66 +14,26 @@ using Verse.AI.Group;
 
 namespace SmarterCombatAI.Control
 {
-    /// <summary>
-    /// Runs the brain once per tick, after every thing has ticked (rwsim Env's after_tick,
-    /// collect_due and rounds):
-    ///   1. Who the brain drives: each eligible humanlike or combat mech with its setting on,
-    ///      that is not downed, whose Lord toil and duty the control table give to the brain, that
-    ///      is in combat and covered. A pawn that starts to qualify is taken: it is due immediately, so
-    ///      its job comes from the brain's think tree. One that stops is handed back: its intent is
-    ///      forgotten and its intent job ends, so the vanilla AI starts its own job at once.
-    ///   2. The decision events: a failed path or a target gone down fails the intent, and those,
-    ///      hediffs coming or going, an ability coming off cooldown, a new melee threat and a
-    ///      hazard close by reach the pawn after the tier's reaction ticks.
-    ///   3. The decisions: due pawns share a fixed number of turns each tick. One pawn per team
-    ///      decides from the same game state before the director applies that round's orders.
-    /// </summary>
+    /// <summary>Tracks pawn control, delivers combat events and schedules decisions after each game tick.</summary>
     public sealed class BrainDirector : GameComponent
     {
         /// <summary>How often a pawn's coverage is checked again (ticks).</summary>
         public const int CoverageRecheckTicks = 60;
 
-        private const int UncoveredScanIntervalTicks = 15;
         private const int TierRecheckTicks = 60;
         private const int MaxFailedTicks = 3;
         private const int DecisionRetryDelay = 5 * GenTicks.TicksPerRealSecond;
 
-        /// <summary>Pawns in a jump's flight: still driven, not on the map, and their take-off and landing are no enemy leaving or entering.</summary>
+        // Jumping pawns retain control between takeoff and landing.
         internal static readonly HashSet<Pawn> Flying = new HashSet<Pawn>();
 
         private static BrainDirector instance;
-        private static int uncoveredScanVersion;
         private static int tierVersion;
 
         /// <summary>The driven pawns, for the hot paths' early exits.</summary>
         internal static int ControlledCount;
 
-        private sealed class UncoveredMapCache
-        {
-            public readonly List<Pawn> Pawns = new List<Pawn>(16);
-            public int Tick = -1;
-            public int Version = -1;
-        }
-
-        private struct LordEngagementSummary
-        {
-            public int MinTicksSinceHarmed;
-            public int MinTicksSinceAttacked;
-            public bool AnyTargeted;
-        }
-
         private readonly List<Pawn> scan = new List<Pawn>();
-        private readonly Dictionary<int, UncoveredMapCache> uncoveredCacheByMap = new Dictionary<int, UncoveredMapCache>(4);
-        private readonly Dictionary<Faction, Pawn> fightGapBySide = new Dictionary<Faction, Pawn>();
-        private readonly Dictionary<Faction, bool> activeThreatBySide = new Dictionary<Faction, bool>();
-        private readonly Dictionary<Faction, List<Thing>> activeThreatsBySide = new Dictionary<Faction, List<Thing>>();
-        private readonly HashSet<Faction> activeThreatsPopulated = new HashSet<Faction>();
-        private readonly Dictionary<int, LordEngagementSummary> lordSummaryById = new Dictionary<int, LordEngagementSummary>();
-        private readonly Dictionary<FightKey, int> loggedFightGaps = new Dictionary<FightKey, int>();
-        private Map fightGapMap;
-        private int fightGapTick = -1;
-        private Map threatMap;
-        private int threatTick = -1;
         private TierChoice lastEnemyTier;
         private TierChoice lastPlayerTier;
         private int lastFloorTicks = -1;
@@ -83,34 +42,27 @@ namespace SmarterCombatAI.Control
         private readonly List<BrainPawnState> controlled = new List<BrainPawnState>();
         private readonly List<BrainPawnState> pathFailures = new List<BrainPawnState>();
         private readonly List<Hazard> hazards = new List<Hazard>();
-        private readonly DecisionRounds<BrainPawnState> rounds = new DecisionRounds<BrainPawnState>();
-        private readonly List<BrainPawnState> roundPawns = new List<BrainPawnState>();
-        private readonly List<BrainDecision> roundDecisions = new List<BrainDecision>();
-        private readonly DecideContext context = new DecideContext();
+        private readonly DecisionScheduler scheduler = new DecisionScheduler();
         private readonly DebugRuleSource debugRule = new DebugRuleSource();
-        private readonly BudgetMeter meter = new BudgetMeter();
-        private IDecisionSource source;
         private string sourceStatus = "";
         private int failedTicks;
         private IDecisionSource pausedSource;
         private string pauseReason;
-        // ModelHost and its worker slots survive a game change. Never reuse the last game's generation.
-        private static int lastAsyncGeneration;
-        private int asyncGeneration = Interlocked.Increment(ref lastAsyncGeneration);
 
         public BrainDirector(Game game)
         {
+            if (instance != null)
+            {
+                ModelHost.Source?.ResetObservations();
+            }
             instance = this;
             ControlledCount = 0;
             Flying.Clear();
             MapGeometryMirror.ResetStaticCache();
             MapBuildingCache.InvalidateAll();
             ShelteredWork.ResetStaticCache();
-            uncoveredScanVersion++;
             tierVersion++;
         }
-
-        internal static void InvalidateFightGapCache() => uncoveredScanVersion++;
 
         internal static void NotifyAbilityCooldownStarted(Pawn pawn)
         {
@@ -131,21 +83,21 @@ namespace SmarterCombatAI.Control
         /// <summary>A decision source that replaces the configured one, for the in-game tests; null lets the settings choose.</summary>
         public static IDecisionSource SourceOverride { get; set; }
 
-        public static bool SourceTakesDrugsItself => instance?.source == null || instance.source.TakesDrugsItself;
+        public static bool SourceTakesDrugsItself => instance?.Source?.TakesDrugsItself ?? true;
 
-        public BudgetMeter Meter => meter;
+        public BudgetMeter Meter => scheduler.Meter;
 
         public IReadOnlyList<BrainPawnState> ControlledPawns => controlled;
 
         /// <summary>What decides now, or why nothing does.</summary>
         public string SourceStatus => sourceStatus;
 
-        public IDecisionSource Source => source;
+        public IDecisionSource Source => scheduler.Source;
 
         /// <summary>The hook's condition: the director drives the pawn, the control table still gives it to the brain, and no player order runs.</summary>
         public static bool DrivesNow(Pawn pawn)
         {
-            if (ControlledCount == 0 || instance?.source == null)
+            if (ControlledCount == 0 || instance?.Source == null)
             {
                 return false;
             }
@@ -304,12 +256,12 @@ namespace SmarterCombatAI.Control
 
             BrainSettings settings = BrainControl.Settings;
             IDecisionSource next = instance.ResolveSource(settings, out instance.sourceStatus);
-            if (next == null || next != instance.source)
+            if (next == null || next != instance.Source)
             {
                 instance.ReleaseAll(next == null ? "the brain stopped: " + instance.sourceStatus : "the decision source changed");
             }
 
-            instance.source = next;
+            instance.scheduler.Source = next;
             tierVersion++;
             if (next != null)
             {
@@ -333,7 +285,7 @@ namespace SmarterCombatAI.Control
                 }
                 else if (!settings.ColonistsAutoEquip && state.GearJobId >= 0)
                 {
-                    EndGearOrder(state);
+                    GearOrders.EndOrderedJob(state);
                     state.GearJobId = -1;
                     Notify(state, DecisionEvent.GearDone, Find.TickManager.TicksGame);
                 }
@@ -354,19 +306,19 @@ namespace SmarterCombatAI.Control
         {
             BrainSettings settings = BrainControl.Settings;
             IDecisionSource next = ResolveSource(settings, out sourceStatus);
-            if (next != source && controlled.Count > 0)
+            if (next != Source && controlled.Count > 0)
             {
                 ReleaseAll(next == null ? "the brain stopped: " + sourceStatus : "the decision source changed");
             }
 
-            source = next;
-            if (source == null)
+            scheduler.Source = next;
+            if (Source == null)
             {
                 return;
             }
 
             int tick = Find.TickManager.TicksGame;
-            meter.BeginTick(tick);
+            Meter.BeginTick(tick);
             long start = BudgetMeter.Now();
             bool deciding = false;
             ReplayHooks.BeginAfterPawns();
@@ -374,10 +326,10 @@ namespace SmarterCombatAI.Control
             {
                 RefreshControl(settings, tick);
                 AfterTick(tick);
-                meter.AddSince(BudgetPart.Control, start);
+                Meter.AddSince(BudgetPart.Control, start);
 
                 deciding = true;
-                DecideRounds(tick);
+                scheduler.Run(tick, controlled);
                 failedTicks = 0;
             }
             catch (Exception e)
@@ -390,16 +342,16 @@ namespace SmarterCombatAI.Control
             finally
             {
                 ReplayHooks.EndAfterPawns();
-                meter.EndTick();
+                Meter.EndTick();
             }
         }
 
         private void PauseControl()
         {
-            pausedSource = source;
+            pausedSource = Source;
             pauseReason = "SCAModelFailed".Translate();
             sourceStatus = pauseReason;
-            source = null;
+            scheduler.Source = null;
             ReleaseAll(pauseReason);
             Messages.Message(pauseReason, MessageTypeDefOf.NegativeEvent);
         }
@@ -427,7 +379,7 @@ namespace SmarterCombatAI.Control
         /// <summary>Hands every driven pawn back to the vanilla AI.</summary>
         public void ReleaseAll(string reason)
         {
-            asyncGeneration = Interlocked.Increment(ref lastAsyncGeneration);
+            scheduler.CancelPending();
             for (int i = controlled.Count - 1; i >= 0; i--)
             {
                 Release(controlled[i], reason);
@@ -497,12 +449,9 @@ namespace SmarterCombatAI.Control
             List<Map> maps = Find.Maps;
             for (int m = 0; m < maps.Count; m++)
             {
-                fightGapMap = null;
-                threatMap = null;
-                activeThreatBySide.Clear();
-                activeThreatsPopulated.Clear();
-                lordSummaryById.Clear();
+                CombatMap combat = maps[m].GetComponent<CombatMap>();
                 scan.Clear();
+                // Taking or releasing pawns can change the live collection.
                 IReadOnlyList<Pawn> pawns = maps[m].mapPawns.AllPawnsSpawned;
                 for (int i = 0; i < pawns.Count; i++)
                 {
@@ -513,9 +462,10 @@ namespace SmarterCombatAI.Control
                 }
                 for (int i = 0; i < scan.Count; i++)
                 {
-                    Refresh(scan[i], settings, tick);
+                    Refresh(scan[i], combat, settings, tick);
                 }
             }
+            scan.Clear();
 
             for (int i = controlled.Count - 1; i >= 0; i--)
             {
@@ -529,7 +479,7 @@ namespace SmarterCombatAI.Control
             }
         }
 
-        private void Refresh(Pawn pawn, BrainSettings settings, int tick)
+        private void Refresh(Pawn pawn, CombatMap combat, BrainSettings settings, int tick)
         {
             CompBrainPawn comp = pawn?.GetComp<CompBrainPawn>();
             if (comp == null)
@@ -542,7 +492,7 @@ namespace SmarterCombatAI.Control
             if (tick < state.RetryDecisionAt)
                 return;
 
-            bool wants = Wants(pawn, comp, state, settings, tick, out string reason);
+            bool wants = Wants(pawn, comp, state, combat, settings, tick, out string reason);
             if (wants && !state.Controlled)
             {
                 Take(state);
@@ -562,7 +512,8 @@ namespace SmarterCombatAI.Control
             }
         }
 
-        private bool Wants(Pawn pawn, CompBrainPawn comp, BrainPawnState state, BrainSettings settings, int tick, out string reason)
+        private static bool Wants(Pawn pawn, CompBrainPawn comp, BrainPawnState state, CombatMap combat,
+            BrainSettings settings, int tick, out string reason)
         {
             Seat seat = ControlTable.SeatOf(pawn);
             bool enabled = DemoMatch.Active?.Controls(pawn) ?? ControlTable.SeatEnabled(seat, settings);
@@ -619,35 +570,10 @@ namespace SmarterCombatAI.Control
 
             bool useLocalGate = control.EngagementMode != LocalEngagementMode.None
                 && DemoMatch.Active == null && !LiveCombatReplay.Enabled;
-            if (useLocalGate)
-            {
-                state.CombatReason = EvaluateLocalEngagement(pawn, control, tick, settings.EngagementMemoryTicks);
-                if (state.CombatReason == CombatReason.None)
-                {
-                    reason = "waiting for local engagement";
-                    return false;
-                }
-            }
-            else if (HasActiveThreatForSide(pawn.Map, pawn.Faction, tick, settings.EngagementMemoryTicks))
-            {
-                state.CombatReason = CombatReason.ThreatOnMap;
-            }
-            else
-            {
-                var signals = new CombatSignals
-                {
-                    SeatGate = true,
-                    NearestThreatDistance = float.PositiveInfinity,
-                    TargetedByThreat = false,
-                    TicksSinceHarmed = tick - pawn.mindState.lastHarmTick,
-                    TicksSinceAttacked = tick - pawn.mindState.lastAttackTargetTick,
-                };
-                state.CombatReason = InCombatRule.Evaluate(signals, settings.EngagementMemoryTicks);
-            }
-
+            state.CombatReason = combat.Engagement(pawn, control, tick, settings, useLocalGate);
             if (state.CombatReason == CombatReason.None)
             {
-                reason = "it left combat";
+                reason = useLocalGate ? "waiting for local engagement" : "it left combat";
                 return false;
             }
 
@@ -657,10 +583,10 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            Pawn uncovered = FindFightGap(pawn, tick, settings);
+            Pawn uncovered = combat.FindFightGap(pawn, tick, settings);
             if (uncovered != null)
             {
-                ReportFightGap(pawn, uncovered, tick, settings.EngagementMemoryTicks);
+                combat.ReportFightGap(pawn, uncovered, tick);
                 reason = "its fight has the " + (uncovered.HostileTo(pawn.Faction) ? "enemy " : "ally ") + uncovered.LabelShort + " ("
                          + Coverage.CachedGapOf(uncovered, tick, CoverageRecheckTicks) + "), outside what the brain trained on";
                 return false;
@@ -668,267 +594,6 @@ namespace SmarterCombatAI.Control
 
             reason = null;
             return true;
-        }
-
-        private bool HasActiveThreatForSide(Map map, Faction faction, int tick, int engagementMemoryTicks)
-        {
-            if (map == null || faction == null)
-            {
-                return false;
-            }
-
-            EnsureThreatCache(map, tick);
-            if (activeThreatBySide.TryGetValue(faction, out bool cached))
-            {
-                return cached;
-            }
-
-            bool has = CombatSense.HasActiveThreat(map, faction, tick, engagementMemoryTicks);
-            activeThreatBySide[faction] = has;
-            return has;
-        }
-
-        private void EnsureThreatCache(Map map, int tick)
-        {
-            if (threatMap != map || threatTick != tick)
-            {
-                threatMap = map;
-                threatTick = tick;
-                activeThreatBySide.Clear();
-                activeThreatsPopulated.Clear();
-                lordSummaryById.Clear();
-            }
-        }
-
-        private List<Thing> GetActiveThreatsForSide(Map map, Faction faction, int tick, int engagementMemoryTicks)
-        {
-            EnsureThreatCache(map, tick);
-            if (!activeThreatsBySide.TryGetValue(faction, out List<Thing> threats))
-            {
-                threats = new List<Thing>(16);
-                activeThreatsBySide[faction] = threats;
-            }
-
-            if (activeThreatsPopulated.Add(faction))
-            {
-                CombatSense.CollectActiveThreats(map, faction, tick, engagementMemoryTicks, threats);
-                activeThreatBySide[faction] = threats.Count > 0;
-            }
-
-            return threats;
-        }
-
-        private LordEngagementSummary GetLordEngagementSummary(Lord lord, List<Thing> threats, int tick)
-        {
-            if (lord == null)
-            {
-                return new LordEngagementSummary
-                {
-                    MinTicksSinceHarmed = int.MaxValue,
-                    MinTicksSinceAttacked = int.MaxValue,
-                };
-            }
-
-            if (lordSummaryById.TryGetValue(lord.loadID, out LordEngagementSummary cached))
-            {
-                return cached;
-            }
-
-            var summary = new LordEngagementSummary
-            {
-                MinTicksSinceHarmed = int.MaxValue,
-                MinTicksSinceAttacked = int.MaxValue,
-            };
-
-            List<Pawn> owned = lord.ownedPawns;
-            for (int i = 0; i < owned.Count; i++)
-            {
-                Pawn member = owned[i];
-                if (member == null || !member.Spawned || member.Dead || member.mindState == null)
-                {
-                    continue;
-                }
-
-                int sinceHarmed = tick - member.mindState.lastHarmTick;
-                if (sinceHarmed >= 0 && sinceHarmed < summary.MinTicksSinceHarmed)
-                {
-                    summary.MinTicksSinceHarmed = sinceHarmed;
-                }
-
-                if (!CrewsOverheadMortar(member))
-                {
-                    int sinceAttacked = tick - member.mindState.lastAttackTargetTick;
-                    if (sinceAttacked >= 0 && sinceAttacked < summary.MinTicksSinceAttacked)
-                    {
-                        summary.MinTicksSinceAttacked = sinceAttacked;
-                    }
-                }
-            }
-
-            for (int i = 0; i < threats.Count; i++)
-            {
-                if (CombatSense.TargetsAnyInLord(threats[i], lord))
-                {
-                    summary.AnyTargeted = true;
-                    break;
-                }
-            }
-
-            lordSummaryById[lord.loadID] = summary;
-            return summary;
-        }
-
-        private static bool CrewsOverheadMortar(Pawn pawn)
-        {
-            Building_Turret turret = MountOrders.CrewedTurret(pawn);
-            return turret != null && (MountOrders.IsMortar(turret) || MountOrders.TurretProjectileOverhead(turret));
-        }
-
-        private CombatReason EvaluateLocalEngagement(Pawn pawn, DutyControl control, int tick, int engagementMemoryTicks)
-        {
-            Map map = pawn.Map;
-            Faction faction = pawn.Faction;
-            if (map == null || faction == null)
-            {
-                return CombatReason.None;
-            }
-
-            List<Thing> threats = GetActiveThreatsForSide(map, faction, tick, engagementMemoryTicks);
-            IntVec3 anchor = control.HasArea ? control.AreaCenter : pawn.Position;
-            IntVec3 pawnPos = pawn.Position;
-            float nearestAnchorSq = float.PositiveInfinity;
-            float nearestPawnSq = float.PositiveInfinity;
-            bool pawnTargeted = false;
-
-            for (int i = 0; i < threats.Count; i++)
-            {
-                Thing threat = threats[i];
-                float anchorSq = (threat.Position - anchor).LengthHorizontalSquared;
-                if (anchorSq < nearestAnchorSq)
-                {
-                    nearestAnchorSq = anchorSq;
-                }
-
-                float pawnSq = (threat.Position - pawnPos).LengthHorizontalSquared;
-                if (pawnSq < nearestPawnSq)
-                {
-                    nearestPawnSq = pawnSq;
-                }
-
-                if (!pawnTargeted && CombatSense.Targets(threat, pawn))
-                {
-                    pawnTargeted = true;
-                }
-            }
-
-            LordEngagementSummary summary = GetLordEngagementSummary(pawn.GetLord(), threats, tick);
-            var signals = new LocalEngagementSignals
-            {
-                Mode = control.EngagementMode,
-                NearestThreatToAnchor = float.IsPositiveInfinity(nearestAnchorSq) ? float.PositiveInfinity : Mathf.Sqrt(nearestAnchorSq),
-                NearestThreatToPawn = float.IsPositiveInfinity(nearestPawnSq) ? float.PositiveInfinity : Mathf.Sqrt(nearestPawnSq),
-                EngageRadius = control.LocalEngageRadius,
-                SquadTargeted = summary.AnyTargeted,
-                MinSquadTicksSinceHarmed = summary.MinTicksSinceHarmed,
-                MinSquadTicksSinceAttacked = summary.MinTicksSinceAttacked,
-                PawnTargeted = pawnTargeted,
-                PawnTicksSinceHarmed = pawn.mindState != null ? tick - pawn.mindState.lastHarmTick : int.MaxValue,
-                PawnTicksSinceAttacked = pawn.mindState != null && !CrewsOverheadMortar(pawn)
-                    ? tick - pawn.mindState.lastAttackTargetTick
-                    : int.MaxValue,
-            };
-            return RaidControlRules.Evaluate(signals, engagementMemoryTicks);
-        }
-
-        // The first uncovered pawn hostile to the pawn's side on its map, once per side and tick.
-        internal Pawn FindFightGap(Pawn pawn, int tick, BrainSettings settings)
-        {
-            Map map = pawn.Map;
-            Faction faction = pawn.Faction;
-            if (fightGapMap != map || fightGapTick != tick)
-            {
-                fightGapMap = map;
-                fightGapTick = tick;
-                fightGapBySide.Clear();
-            }
-
-            if (fightGapBySide.TryGetValue(faction, out Pawn found))
-            {
-                return found;
-            }
-
-            int mapId = map.uniqueID;
-            if (!uncoveredCacheByMap.TryGetValue(mapId, out UncoveredMapCache uncoveredCache))
-            {
-                uncoveredCache = new UncoveredMapCache();
-                uncoveredCacheByMap[mapId] = uncoveredCache;
-            }
-
-            if (uncoveredCache.Version != uncoveredScanVersion
-                || tick < uncoveredCache.Tick
-                || tick - uncoveredCache.Tick >= UncoveredScanIntervalTicks)
-            {
-                uncoveredCache.Pawns.Clear();
-                IReadOnlyList<Pawn> all = map.mapPawns.AllPawnsSpawned;
-                for (int i = 0; i < all.Count; i++)
-                {
-                    Pawn other = all[i];
-                    if (Coverage.CachedGapOf(other, tick, CoverageRecheckTicks).Length > 0)
-                    {
-                        uncoveredCache.Pawns.Add(other);
-                    }
-                }
-
-                uncoveredCache.Version = uncoveredScanVersion;
-                uncoveredCache.Tick = tick;
-            }
-
-            List<Pawn> uncoveredList = uncoveredCache.Pawns;
-
-            // Only active hostile combatants count as enemy fight gaps: peaceful colony animals,
-            // non-combat worker mechs, fogged ancient-danger pawns, dormant clusters, and downed
-            // enemies do not push a side back to vanilla AI.
-            found = null;
-            for (int i = 0; i < uncoveredList.Count && found == null; i++)
-            {
-                Pawn other = uncoveredList[i];
-                if (other.Spawned && !other.Destroyed
-                    && CombatSense.IsActiveHostileCombatant(other, faction, tick, settings.EngagementMemoryTicks))
-                {
-                    found = other;
-                }
-            }
-
-            for (int i = 0; i < uncoveredList.Count && found == null && !settings.AllowUncoveredAllies; i++)
-            {
-                Pawn other = uncoveredList[i];
-                if (other != pawn && other.Spawned && !other.Destroyed
-                    && Coverage.OwnSide(other, faction) && CombatSense.Engaged(other, tick, settings.EngagementMemoryTicks))
-                {
-                    found = other;
-                }
-            }
-
-            fightGapBySide[faction] = found;
-            return found;
-        }
-
-        private void ReportFightGap(Pawn pawn, Pawn found, int tick, int engagementMemoryTicks)
-        {
-            // Once per fight: a side's fight ends once no uncovered pawn was seen for the engagement memory.
-            Faction faction = pawn.Faction;
-            Map map = pawn.Map;
-            var key = new FightKey(map.uniqueID, faction.loadID);
-            if (!loggedFightGaps.TryGetValue(key, out int lastSeen) || tick - lastSeen > engagementMemoryTicks)
-            {
-                string role = found.HostileTo(faction) ? "enemy " : "ally ";
-                string gap = Coverage.CachedGapOf(found, tick, CoverageRecheckTicks);
-                Log.Message("[SmarterCombatAI] The squads of " + faction.Name + " on " + map + " go to the vanilla AI: their fight has the " + role
-                            + found.LabelShort + " (" + gap + "), outside what the brain trained on. They come back once it is gone.");
-                BrainTrace.Simple(TraceKind.Fallback, pawn, "fight " + role.Trim(), found, gap);
-            }
-
-            loggedFightGaps[key] = tick;
         }
 
         private static bool Covered(Pawn pawn, BrainPawnState state, int tick)
@@ -1279,258 +944,11 @@ namespace SmarterCombatAI.Control
             state.MountThreatened = threatened;
         }
 
-        // ---- 3. The decisions ------------------------------------------------------------------
-
-        // A player order holds the pawn, except the brain's own gear order: a suiting-up pawn still
-        // decides on events (rwsim Env::can_decide).
-        private static bool CanDecide(BrainPawnState state)
-        {
-            return !state.InFlight && CanDecideNow(state);
-        }
-
-        private static bool CanDecideNow(BrainPawnState state)
-        {
-            Pawn pawn = state.Pawn;
-            return state.Controlled && pawn.Spawned && !pawn.Dead && !pawn.Downed && !pawn.InMentalState
-                   && !Actuator.PlayerOrderActive(pawn, state.GearJobId) && ControlTable.ForPawn(pawn).Controlled;
-        }
-
-        // While the brain's gear order runs the pawn has no floor and decides on events alone (rwsim collect_due).
-        private static int FloorTicks(BrainPawnState state) => state.GearJobId >= 0 ? int.MaxValue : state.Tier.DecisionFloorTicks;
-
-        // A new Idle, Move or Attack ends the brain's gear order, as a player's order ends a Wear or a
-        // swap (rwsim Env::apply_intent); only Continue keeps it. The director wakes the pawn when it sees the job end.
-        private static void EndGearOrder(BrainPawnState state)
-        {
-            if (state.GearJobId >= 0)
-            {
-                GearOrders.EndOrderedJob(state.Pawn, state.GearJobId);
-            }
-        }
-
-        private void DecideRounds(int tick)
-        {
-            ModelDecisionSource modelSource = source as ModelDecisionSource;
-            if (modelSource != null)
-            {
-                modelSource.DrainCompleted(tick, asyncGeneration, CanDecideNow, Apply);
-            }
-
-            bool useAsync = modelSource != null && !LiveCombatReplay.Enabled;
-            int tickBudget = DecisionRounds<BrainPawnState>.DecisionsPerTick;
-
-            modelSource?.BeginTickBatch(tick);
-            try
-            {
-                if (useAsync)
-                {
-                    modelSource.DrainPrepared(tick, asyncGeneration, CanDecideNow, meter);
-                }
-
-                rounds.BeginTick(tick, tickBudget);
-                foreach (BrainPawnState state in controlled)
-                {
-                    rounds.Offer(state.TeamKey, state, state.Clock, FloorTicks(state), CanDecide);
-                }
-
-                if (!rounds.HasCandidates) return;
-
-                Rand.PushState(tick);
-                try
-                {
-                    rounds.Shuffle(VerseRandom.Instance);
-                }
-                finally
-                {
-                    Rand.PopState();
-                }
-
-                while (rounds.TakeRound())
-                {
-                    roundPawns.Clear();
-                    roundDecisions.Clear();
-                    for (int i = 0; i < rounds.Current.Count; i++)
-                    {
-                        BrainPawnState state = rounds.Current[i];
-                        // An earlier round can change which orders are legal.
-                        if (!CanDecide(state))
-                        {
-                            continue;
-                        }
-
-                        if (useAsync && CombatInspection.Watching(state.Pawn) == null)
-                        {
-                            context.Tick = tick;
-                            context.Tier = state.Tier;
-                            context.Control = ControlTable.ForPawn(state.Pawn);
-                            context.Meter = meter;
-                            context.Random = VerseRandom.Instance;
-                            // Offload TravelFlood + CandidatePool/Generators to worker threads first;
-                            // never fall through to a synchronous forward pass when workers are busy.
-                            if (!modelSource.TrySubmitPrepAsync(state, context, asyncGeneration))
-                            {
-                                break;
-                            }
-
-                            continue;
-                        }
-
-                        BrainDecision decision = DecideOne(state, tick);
-                        if (state.Controlled)
-                        {
-                            roundPawns.Add(state);
-                            roundDecisions.Add(decision);
-                        }
-                    }
-
-                    if (roundPawns.Count > 0)
-                    {
-                        modelSource?.EndTickBatch();
-                        for (int i = 0; i < roundPawns.Count; i++)
-                        {
-                            Apply(roundPawns[i], roundDecisions[i], tick);
-                        }
-
-                        modelSource?.BeginTickBatch(tick);
-                    }
-                }
-            }
-            finally
-            {
-                modelSource?.EndTickBatch();
-            }
-        }
-
-        private BrainDecision DecideOne(BrainPawnState state, int tick)
-        {
-            state.Clock.Decided(tick);
-            context.Tick = tick;
-            context.Tier = state.Tier;
-            context.Control = ControlTable.ForPawn(state.Pawn);
-            context.Meter = meter;
-            context.Random = VerseRandom.Instance;
-            meter.AddDecision();
-            Rand.PushState(Gen.HashCombineInt(tick, state.Pawn.thingIDNumber));
-            try
-            {
-                return source.Decide(state, context);
-            }
-            catch (Exception e)
-            {
-                DecisionFailed(state, "decide", e);
-                return BrainDecision.Continue();
-            }
-            finally
-            {
-                Rand.PopState();
-            }
-        }
-
-        private void Apply(BrainPawnState state, BrainDecision decision, int tick)
-        {
-            long start = BudgetMeter.Now();
-            string note = null;
-            LiveCombatReplay.Session replay = ReplayHooks.BeginBrainDecision(state.Pawn, decision);
-            try
-            {
-                switch (decision.Kind)
-                {
-                    case ActionKind.Idle:
-                        note = state.Intent.Kind == IntentKind.ManTurret ? "kept" : Intend(state, BrainIntent.Idle(), tick);
-                        EndGearOrder(state);
-                        break;
-                    case ActionKind.Move:
-                        note = Intend(state, BrainIntent.Move(decision.Cell), tick);
-                        EndGearOrder(state);
-                        break;
-                    case ActionKind.Attack:
-                        note = Intend(state, BrainIntent.Attack(decision.Target, decision.Verb, decision.AimMode), tick);
-                        EndGearOrder(state);
-                        break;
-                    case ActionKind.UseAbility:
-                        ShelteredWork.Exit(state, interruptJob: false);
-                        note = UseOrders.Use(state, decision.Usable, decision.Target, decision.Destination);
-                        if (note != null)
-                        {
-                            BrainTrace.Simple(TraceKind.Refused, state.Pawn, decision.Usable.Label, decision.Target.Thing, note);
-                        }
-                        else
-                        {
-                            state.RecentUse = decision;
-                            state.RecentUseTick = tick;
-                        }
-
-                        break;
-                }
-            }
-            catch (Exception e)
-            {
-                // A command whose game code throws is what the game's UI logs when an exception
-                // escapes a player's command: it is logged and the game goes on (rwsim run_command).
-                note = "error: " + e.Message;
-                Log.ErrorOnce("[SmarterCombatAI] Carrying out " + decision + " for " + state.Pawn + " failed: " + e, state.Pawn.thingIDNumber ^ 0x5CA0004);
-            }
-
-            ReplayHooks.EndBrainDecision(replay, state.Pawn, note);
-            state.LastDecision = decision;
-            state.LastDecisionTick = tick;
-            meter.AddSince(BudgetPart.Jobs, start);
-            BrainTrace.Decision(state.Pawn, decision, note);
-        }
-
-        // A model's new intent within the tier's min_switch_ticks of its last change is refused,
-        // and Continue applies; the debug rule, like a scripted bot, has no such discipline. Leaving
-        // a manned turret is never blocked by switch discipline (rwsim env.cpp apply_intent).
-        private string Intend(BrainPawnState state, BrainIntent intent, int tick)
-        {
-            if (state.Intent.Kind == IntentKind.ManTurret && intent.Kind == IntentKind.Idle)
-            {
-                return "kept";
-            }
-
-            bool changes = !(intent.SameAs(state.Intent) && !state.IntentFailed);
-            if (changes && source.IsPolicy && state.Intent.Kind != IntentKind.ManTurret
-                && Discipline.SwitchRefused(state.Tier.MinSwitchTicks, state.Intent.ChangedTick, tick))
-            {
-                return "switch refused by the tier's discipline";
-            }
-
-            return Actuator.SetIntent(state, intent, tick) ? null : "kept";
-        }
-
-        private struct FightKey : IEquatable<FightKey>
-        {
-            private readonly int map;
-            private readonly int faction;
-
-            public FightKey(int map, int faction)
-            {
-                this.map = map;
-                this.faction = faction;
-            }
-
-            public bool Equals(FightKey other) => map == other.map && faction == other.faction;
-
-            public override bool Equals(object obj) => obj is FightKey other && Equals(other);
-
-            public override int GetHashCode() => map * 397 ^ faction;
-        }
-
         private sealed class Hazard
         {
             public Thing Exploder;
             public float Reach;
             public readonly List<BrainPawnState> Notified = new List<BrainPawnState>();
         }
-    }
-
-    /// <summary>The game's random generator as the game-free code draws from it.</summary>
-    internal sealed class VerseRandom : IRandomSource
-    {
-        public static readonly VerseRandom Instance = new VerseRandom();
-
-        public bool Chance(float chance) => Rand.Chance(chance);
-
-        public int Range(int min, int max) => Rand.Range(min, max);
     }
 }

@@ -295,7 +295,7 @@ namespace SmarterCombatAI.Interface
 
         private static string FightGap(Pawn selected, int now)
         {
-            Pawn uncovered = BrainDirector.Instance?.FindFightGap(selected, now, BrainControl.Settings);
+            Pawn uncovered = selected.Map?.GetComponent<CombatMap>()?.FindFightGap(selected, now, BrainControl.Settings);
             if (uncovered == null)
                 return null;
 

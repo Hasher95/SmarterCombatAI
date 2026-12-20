@@ -147,8 +147,7 @@ namespace SmarterCombatAI.Control
     {
         private static void Postfix(Pawn __instance, Map map, bool respawningAfterLoad)
         {
-            BrainDirector.InvalidateFightGapCache();
-            ShelteredWork.InvalidateMap(map);
+            map.GetComponent<CombatMap>()?.PawnsChanged();
             if (BrainDirector.Flying.Remove(__instance) || respawningAfterLoad)
             {
                 return;
@@ -165,8 +164,7 @@ namespace SmarterCombatAI.Control
     {
         private static void Prefix(Pawn __instance)
         {
-            BrainDirector.InvalidateFightGapCache();
-            ShelteredWork.InvalidateMap(__instance.MapHeld);
+            __instance.MapHeld?.GetComponent<CombatMap>()?.PawnsChanged();
             BrainDirector.NotifyEnemiesOf(__instance, __instance.MapHeld, DecisionEvent.EnemyLeft);
         }
     }
@@ -500,23 +498,23 @@ namespace SmarterCombatAI.Control
         private static void Postfix(AvoidGrid __instance) => MapGeometryMirror.OnAvoidGridChanged(__instance.map);
     }
 
-    /// <summary>Bumps MapGeometryMirror.ReachabilityVersion whenever RimWorld clears its reachability cache.</summary>
+    /// <summary>Discard shared routes when RimWorld clears its own path cache.</summary>
     [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCache))]
     internal static class Patch_Reachability_ClearCache
     {
-        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+        private static void Postfix(Map ___map) => MapGeometryMirror.TryGet(___map)?.Reachability.Clear();
     }
 
     [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCacheFor))]
     internal static class Patch_Reachability_ClearCacheFor
     {
-        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+        private static void Postfix(Map ___map) => MapGeometryMirror.TryGet(___map)?.Reachability.Clear();
     }
 
     [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCacheForHostile))]
     internal static class Patch_Reachability_ClearCacheForHostile
     {
-        private static void Postfix(Map ___map) => MapGeometryMirror.OnReachabilityChanged(___map);
+        private static void Postfix(Map ___map) => MapGeometryMirror.TryGet(___map)?.Reachability.Clear();
     }
 
     /// <summary>Marks a pawn's ability cooldown state dirty so PollAbilities skips scanning when nothing is cooling.</summary>

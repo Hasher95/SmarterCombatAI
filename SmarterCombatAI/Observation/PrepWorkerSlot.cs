@@ -10,7 +10,7 @@ namespace SmarterCombatAI.Observation
     internal sealed class PrepWorkerSlot : DecisionWorker
     {
         private readonly TravelInputs travelInputs = new();
-        private readonly WorkerSightCache sight = new();
+        private readonly SightCache sight = new();
         private readonly CandidateRanking ranking;
         private MapTickSnapshot snapshot;
 
@@ -51,7 +51,7 @@ namespace SmarterCombatAI.Observation
                 return;
 
             travelInputs.BuildFromSnapshot(snapshot, Travel);
-            sight.Sync(snapshot.Geometry);
+            sight.SyncSnapshot(snapshot.Geometry);
             Candidates.BuildFromSnapshot(snapshot, Travel, Inputs, sight);
             ranking.ScoreCells(Candidates, snapshot.Geometry.IsDoor, travelInputs.OpenableDoors);
         }

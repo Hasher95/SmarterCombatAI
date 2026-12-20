@@ -14,14 +14,9 @@ namespace SmarterCombatAI.Observation
     /// </summary>
     internal sealed class CandidateRanking
     {
-        // GenAdj.AdjacentCells in map order, copied as offsets so workers need no game state.
-        private static readonly int[] AdjDx = { 0, 1, 0, -1, 1, 1, -1, -1 };
-        private static readonly int[] AdjDz = { 1, 0, -1, 0, -1, 1, 1, -1 };
-        private const float RadToDeg = 180f / MathF.PI;
-
         private readonly RankedCells ranker = new();
         private readonly CandidateInputs inputs;
-        private readonly ICandidateSight sight;
+        private readonly SightCache sight;
         private CandidatePool pool;
         private byte[] isDoor;
         private List<int> openableDoors;
@@ -31,7 +26,7 @@ namespace SmarterCombatAI.Observation
         private bool singleObjective;
         private IntVec3 soleObjective;
 
-        public CandidateRanking(CandidateInputs inputs, ICandidateSight sight)
+        public CandidateRanking(CandidateInputs inputs, SightCache sight)
         {
             this.inputs = inputs;
             this.sight = sight;
@@ -173,10 +168,10 @@ namespace SmarterCombatAI.Observation
             IntVec3 cell = pool.Cells[i].Cell;
             int w = pool.Width;
             int h = pool.Height;
-            for (int a = 0; a < 8; a++)
+            foreach (IntVec3 offset in SightGrid.AdjacentCells)
             {
-                int sx = cell.x + AdjDx[a];
-                int sz = cell.z + AdjDz[a];
+                int sx = cell.x + offset.x;
+                int sz = cell.z + offset.z;
                 if ((uint)sx >= (uint)w || (uint)sz >= (uint)h)
                 {
                     continue;
@@ -299,11 +294,11 @@ namespace SmarterCombatAI.Observation
         public float CrossfireAngle(IntVec3 cell)
         {
             IntVec3 target = inputs.CrossfireTargetPos;
-            float angle = FlatAngle(cell.x - target.x, cell.z - target.z);
+            float angle = SightGrid.FlatAngle(cell.x - target.x, cell.z - target.z);
             float smallest = 180f;
             foreach (IntVec3 reference in inputs.CrossfireRefs)
             {
-                float delta = MathF.Abs(angle - FlatAngle(reference.x - target.x, reference.z - target.z));
+                float delta = MathF.Abs(angle - SightGrid.FlatAngle(reference.x - target.x, reference.z - target.z));
                 smallest = MathF.Min(smallest, MathF.Min(delta, 360f - delta));
             }
 
@@ -465,17 +460,5 @@ namespace SmarterCombatAI.Observation
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static float Dist(IntVec3 a, IntVec3 b) => MathF.Sqrt(DistSq(a, b));
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static float FlatAngle(int dx, int dz)
-        {
-            if (dx == 0 && dz == 0)
-            {
-                return 0f;
-            }
-
-            float angle = MathF.Atan2(dx, dz) * RadToDeg;
-            return angle < 0f ? angle + 360f : angle;
-        }
     }
 }

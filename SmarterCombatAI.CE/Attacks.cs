@@ -743,7 +743,7 @@ namespace SmarterCombatAI.CombatExtended
                 Span<int> leanX = stackalloc int[9];
                 Span<int> leanZ = stackalloc int[9];
                 Span<int> leanDistSq = stackalloc int[9];
-                int leanCount = mirror.FillLeanSources(root.x, root.z, closest.x, closest.z, leanX, leanZ);
+                int leanCount = mirror.Sight.FillLeanSources(root.x, root.z, closest.x, closest.z, leanX, leanZ);
 
                 // Exact OrderBy(c => c.DistanceTo(targ.Cell)) via stable insertion sort on DistanceToSquared.
                 for (int i = 0; i < leanCount; i++)
@@ -826,7 +826,7 @@ namespace SmarterCombatAI.CombatExtended
                 int z = sz;
                 int w = mirror.SizeX;
                 int h = mirror.SizeZ;
-                byte[] hasCov = mirror.HasCover;
+                byte[] hasCov = mirror.Sight.HasCover;
                 byte[] anyPawn = mirror.AnyPawnCount;
 
                 for (int i = 0; i < endCell; i++)
@@ -1066,7 +1066,7 @@ namespace SmarterCombatAI.CombatExtended
             }
 
             int idx = cell.z * mirror.SizeX + cell.x;
-            bool hasCov = mirror.HasCover[idx] != 0;
+            bool hasCov = mirror.Sight.HasCover[idx] != 0;
             bool hasPawn = mirror.AnyPawnCount[idx] != 0;
             if (!hasCov && !hasPawn)
             {

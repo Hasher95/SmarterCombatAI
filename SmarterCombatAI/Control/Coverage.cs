@@ -11,7 +11,7 @@ namespace SmarterCombatAI.Control
     /// <summary>
     /// A pawn needs a supported race and life stage. Equipment and passive effects feed the
     /// observation through live stats. Usables filters actions the model cannot represent.
-    /// An unsupported combatant can still affect the whole fight (see BrainDirector.FindFightGap).
+    /// An unsupported combatant can still affect the whole fight (see CombatMap.FindFightGap).
     /// </summary>
     public static class Coverage
     {
@@ -80,7 +80,7 @@ namespace SmarterCombatAI.Control
                 return GapOf(pawn);
             }
 
-            if (state.CoverageTick < 0 || tick - state.CoverageTick >= recheckTicks)
+            if (state.CoverageTick < 0 || tick < state.CoverageTick || tick - state.CoverageTick >= recheckTicks)
             {
                 state.CoverageGap = GapOf(pawn);
                 state.CoverageTick = tick;

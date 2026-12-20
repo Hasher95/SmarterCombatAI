@@ -172,9 +172,7 @@ namespace SmarterCombatAI.Observation
             }
 
             bool reachable = (ctx != null && ctx.TravelTicks(apparel.Position) >= 0)
-                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, apparel, PathEndMode.ClosestTouch,
-                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? pawn.CanReach(apparel, PathEndMode.ClosestTouch, Danger.Deadly));
+                || CombatReachability.CanReach(pawn, apparel, PathEndMode.ClosestTouch);
             if (!reachable || apparel.IsBurning())
             {
                 return false;
@@ -208,9 +206,7 @@ namespace SmarterCombatAI.Observation
             }
 
             bool reachable = (ctx != null && ctx.TravelTicks(stand.InteractionCell) >= 0)
-                || (MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, stand, PathEndMode.InteractionCell,
-                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? pawn.CanReach(stand, PathEndMode.InteractionCell, Danger.Deadly));
+                || CombatReachability.CanReach(pawn, stand, PathEndMode.InteractionCell);
             return reachable && pawn.CanReserve(stand);
         }
 
@@ -294,10 +290,16 @@ namespace SmarterCombatAI.Observation
             return null;
         }
 
-        /// <summary>Ends the job the brain ordered: the current job InterruptForced, or its place in the queue.</summary>
-        public static void EndOrderedJob(Pawn pawn, int loadId)
+        /// <summary>Only interrupt the job ordered by this brain, including a queued gear change.</summary>
+        public static void EndOrderedJob(BrainPawnState state)
         {
-            Job job = CurrentOrQueued(pawn, loadId);
+            if (state.GearJobId < 0)
+            {
+                return;
+            }
+
+            Pawn pawn = state.Pawn;
+            Job job = CurrentOrQueued(pawn, state.GearJobId);
             if (job != null)
             {
                 pawn.jobs.EndCurrentOrQueuedJob(job, JobCondition.InterruptForced);

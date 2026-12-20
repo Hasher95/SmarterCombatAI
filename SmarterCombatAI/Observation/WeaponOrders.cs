@@ -122,9 +122,7 @@ namespace SmarterCombatAI.Observation
             if (!reachable)
             {
                 LocalTargetInfo target = weapon.Spawned ? new LocalTargetInfo(weapon) : new LocalTargetInfo(cell);
-                reachable = MapGeometryMirror.For(pawn.Map)?.FastCanReach(pawn, target, PathEndMode.ClosestTouch,
-                    TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false))
-                    ?? pawn.CanReach(target, PathEndMode.ClosestTouch, Danger.Deadly);
+                reachable = CombatReachability.CanReach(pawn, target, PathEndMode.ClosestTouch);
             }
 
             if (!reachable || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation))

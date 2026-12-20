@@ -7,13 +7,6 @@ using Verse.AI;
 
 namespace SmarterCombatAI.Observation
 {
-    internal interface ICandidateSight
-    {
-        bool DirectLineOfSight(IntVec3 from, IntVec3 to);
-        bool SeesFrom(IntVec3 source, IntVec3 target);
-        float CoverFrom(IntVec3 source, IntVec3 target);
-    }
-
     internal struct CandidateCell
     {
         public IntVec3 Cell;
@@ -57,13 +50,13 @@ namespace SmarterCombatAI.Observation
                 new ReadOnlySpan<int>(NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(fence), fence.Length));
         }
 
-        public void BuildFromSnapshot(MapTickSnapshot snapshot, TravelCosts travel, CandidateInputs inputs, WorkerSightCache sight)
+        public void BuildFromSnapshot(MapTickSnapshot snapshot, TravelCosts travel, CandidateInputs inputs, SightCache sight)
         {
             Collect(travel, inputs, sight, snapshot.Geometry.NonStandableStatic, snapshot.StandingPawnCount,
                 snapshot.StandingPawnId, snapshot.NormalPathGrid, snapshot.FencePathGrid);
         }
 
-        private void Collect(TravelCosts travel, CandidateInputs inputs, ICandidateSight sight,
+        private void Collect(TravelCosts travel, CandidateInputs inputs, SightCache sight,
             byte[] nonStandable, byte[] occupancy, int[] occupant, ReadOnlySpan<int> normal, ReadOnlySpan<int> fence)
         {
             if (Index.Length != travel.Costs.Length)
@@ -119,7 +112,7 @@ namespace SmarterCombatAI.Observation
             }
         }
 
-        public void RefreshVisibility(CandidateInputs inputs, ICandidateSight sight)
+        public void RefreshVisibility(CandidateInputs inputs, SightCache sight)
         {
             foreach (int index in Nearby)
             {
@@ -129,7 +122,7 @@ namespace SmarterCombatAI.Observation
             }
         }
 
-        private byte ViewOf(IntVec3 cell, int index, CandidateInputs inputs, ICandidateSight sight)
+        private byte ViewOf(IntVec3 cell, int index, CandidateInputs inputs, SightCache sight)
         {
             int first = index * CandidateGenerators.Threats;
             if (first + CandidateGenerators.Threats > cover.Length)

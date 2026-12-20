@@ -108,10 +108,6 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            TraverseParms meleeParms = melee.Present
-                ? TraverseParms.For(pawn, Danger.Deadly, TraverseMode.ByPawn, canBashDoors: false)
-                : default;
-
             for (int r = 0; r < ranges.Count; r++)
             {
                 TargetSlotRange range = ranges[r];
@@ -141,9 +137,7 @@ namespace SmarterCombatAI.Observation
                             && TargetAllowedBase(context, target, melee: true, hasArea, areaCenter, areaRadius))
                         {
                             bool canMelee = FloodTouches(context, target.Thing)
-                                || (mirror != null
-                                    ? mirror.FastCanReach(pawn, target, PathEndMode.Touch, meleeParms)
-                                    : context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms));
+                                || CombatReachability.CanReach(pawn, target, PathEndMode.Touch);
                             mask[rowBase + meleeCol] = canMelee ? (byte)1 : (byte)0;
                         }
                     }
@@ -163,9 +157,7 @@ namespace SmarterCombatAI.Observation
                             if (slot.Melee)
                             {
                                 legal = FloodTouches(context, target.Thing)
-                                    || (mirror != null
-                                        ? mirror.FastCanReach(pawn, target, PathEndMode.Touch, meleeParms)
-                                        : context.Map.reachability.CanReach(pawn.Position, target, PathEndMode.Touch, meleeParms));
+                                    || CombatReachability.CanReach(pawn, target, PathEndMode.Touch);
                             }
                             else if (slot.Verb == primary.Verb)
                             {

@@ -88,20 +88,6 @@ namespace SmarterCombatAI.Control
     }
 
     /// <summary>
-    /// A pawn's intent under the brain, in the simulator's order (rwsim ai PawnIntent and the
-    /// observation's intent labels "native", "idle", "move", "attack"). Native means the brain has
-    /// set none: the pawn holds, or runs the vanilla AI when the brain does not drive it.
-    /// </summary>
-    public enum IntentKind : byte
-    {
-        Native,
-        Idle,
-        Move,
-        Attack,
-        ManTurret,
-    }
-
-    /// <summary>
     /// What the brain wants a pawn to keep doing between decisions: the intent's kind, its target
     /// (the Move's cell, the Attack's thing or cell), the Attack's verb, and the tick it last
     /// changed (-1 before the first), which the observation's intent_age reads.

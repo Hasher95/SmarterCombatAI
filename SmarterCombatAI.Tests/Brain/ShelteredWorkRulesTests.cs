@@ -1,66 +1,35 @@
 using SmarterCombatAI.Brain.Control;
+using SmarterCombatAI.Control;
 using Xunit;
 
 namespace SmarterCombatAI.Tests.Brain
 {
     public sealed class ShelteredWorkRulesTests
     {
-        [Fact]
-        public void IdleIntentAlwaysAllowsShelteredYield()
+        [Theory]
+        [InlineData(IntentKind.Native)]
+        [InlineData(IntentKind.Idle)]
+        [InlineData(IntentKind.Move)]
+        public void WorkCanContinueBeforeTheFirstDecisionAndThroughMoveRequests(IntentKind intent)
         {
-            Assert.True(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: true, isMove: false, atMoveTarget: false, alreadyYielding: false,
-                ticksSinceIntentChanged: 0, adjacentToEmbrasure: true));
+            Assert.True(ShelteredWorkRules.CanWork(intent, int.MaxValue));
+        }
+
+        [Theory]
+        [InlineData(IntentKind.Attack)]
+        [InlineData(IntentKind.ManTurret)]
+        public void ActiveCombatOrdersTakePriority(IntentKind intent)
+        {
+            Assert.False(ShelteredWorkRules.CanWork(intent, int.MaxValue));
         }
 
         [Fact]
-        public void NonIdleNonMoveIntentsNeverYield()
+        public void RecentHarmDelaysReturningToWork()
         {
-            // None (before first decision), Attack, ManTurret never yield.
-            Assert.False(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: false, atMoveTarget: true, alreadyYielding: true,
-                ticksSinceIntentChanged: 500, adjacentToEmbrasure: false));
-        }
-
-        [Fact]
-        public void MoveIntentRequiresArrivalAndSettleWindow()
-        {
-            Assert.False(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: false, alreadyYielding: false,
-                ticksSinceIntentChanged: 200, adjacentToEmbrasure: false));
-            Assert.False(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: true, alreadyYielding: false,
-                ticksSinceIntentChanged: ShelteredWorkRules.MoveSettleTicks - 1, adjacentToEmbrasure: false));
-            Assert.True(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: true, alreadyYielding: false,
-                ticksSinceIntentChanged: ShelteredWorkRules.MoveSettleTicks, adjacentToEmbrasure: false));
-        }
-
-        [Fact]
-        public void SettledIndoorMoveStaysYieldingWhileWalkingToWorkbenches()
-        {
-            Assert.True(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: false, alreadyYielding: true,
-                ticksSinceIntentChanged: 100, adjacentToEmbrasure: false));
-        }
-
-        [Fact]
-        public void MoveAdjacentToEmbrasureNeverYields()
-        {
-            Assert.False(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: true, alreadyYielding: false,
-                ticksSinceIntentChanged: 500, adjacentToEmbrasure: true));
-            Assert.False(ShelteredWorkRules.IntentAllowsYield(
-                isIdle: false, isMove: true, atMoveTarget: false, alreadyYielding: true,
-                ticksSinceIntentChanged: 500, adjacentToEmbrasure: true));
-        }
-
-        [Fact]
-        public void HarmCooldownBlocksImmediateYield()
-        {
-            Assert.True(ShelteredWorkRules.RecentlyHarmed(0));
-            Assert.True(ShelteredWorkRules.RecentlyHarmed(ShelteredWorkRules.HarmCooldownTicks));
-            Assert.False(ShelteredWorkRules.RecentlyHarmed(ShelteredWorkRules.HarmCooldownTicks + 1));
+            int cooldown = ShelteredWorkRules.HarmCooldownTicks;
+            Assert.False(ShelteredWorkRules.CanWork(IntentKind.Native, 0));
+            Assert.False(ShelteredWorkRules.CanWork(IntentKind.Move, cooldown));
+            Assert.True(ShelteredWorkRules.CanWork(IntentKind.Move, cooldown + 1));
         }
     }
 }

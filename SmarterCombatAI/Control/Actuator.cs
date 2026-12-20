@@ -132,9 +132,7 @@ namespace SmarterCombatAI.Control
         /// </summary>
         public static bool SetIntent(BrainPawnState state, BrainIntent intent, int tick)
         {
-            bool pullFromShelteredWork = state.ShelteredWorkActive && intent.Kind == IntentKind.Move
-                && state.Pawn != null && state.Pawn.Position != intent.Target.Cell;
-            if (intent.SameAs(state.Intent) && !state.IntentFailed && !pullFromShelteredWork)
+            if (intent.SameAs(state.Intent) && !state.IntentFailed)
             {
                 return false;
             }

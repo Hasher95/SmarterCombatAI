@@ -634,9 +634,10 @@ namespace SmarterCombatAI.Control
             PollAbilities(state);
             BrainTrace.Simple(TraceKind.Take, pawn, state.CombatReason.ToString());
 
-            // A pawn without a job of the brain's tree thinks now. For undrafted colony pawns,
-            // interrupt peacetime work or sleep (ThinkNode_ConditionalMustKeepLyingDown sits
-            // above Humanlike_PostMentalState) so they jump into combat immediately.
+            // Check before ending a job. A secure research bench, meal or bed stays in use.
+            if (pawn.Faction.IsPlayer && !pawn.Drafted && ShelteredWork.ShouldYield(pawn))
+                return;
+
             if (pawn.jobs != null && !Actuator.RunsInsertJob(pawn) && !Actuator.PlayerOrderActive(pawn))
             {
                 if (pawn.Faction.IsPlayer && !pawn.Drafted)

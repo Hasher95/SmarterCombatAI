@@ -19,7 +19,7 @@ RimWorld assigns the raid’s goal. Smarter Combat AI chooses what each eligible
 
 **Colonists** and **Colonist auto equip** are both off by default. Enable **Colonists**, then use the **Combat brain** button on a selected pawn or the checkbox in **Tactics**. That colonist can leave work or wake up when a threat appears. Enable **Colonist auto equip** separately to let them swap weapons, apparel or outfit stands during combat.
 
-[Sheltered work](../SmarterCombatAI/Control/ShelteredWork.cs) only applies while the Combat brain controls an undrafted colonist. When the brain holds position inside a sealed shelter, RimWorld can assign everyday jobs. The colonist can use interior doors but avoids closed doors leading to hostile areas. Manual orders take priority. Drafting the colonist or turning off their Combat brain removes the door restrictions.
+[Sheltered work](../SmarterCombatAI/Control/ShelteredWork.cs) only applies while the Combat brain controls an undrafted colonist. Inside a secure room, colonists keep working or resting. A breach, an enemy with a clear view or a direct threat brings them back into combat. The colonist can use interior doors but avoids closed doors leading to hostile areas. Manual orders take priority. Drafting the colonist or turning off their Combat brain removes the door restrictions.
 
 ### How a pawn gets a job
 

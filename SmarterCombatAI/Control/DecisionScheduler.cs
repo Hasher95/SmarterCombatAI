@@ -38,7 +38,7 @@ namespace SmarterCombatAI.Control
         private static bool CanDecideNow(BrainPawnState state)
         {
             Pawn pawn = state.Pawn;
-            return state.Controlled && pawn.Spawned && !pawn.Dead && !pawn.Downed && !pawn.InMentalState
+            return state.Controlled && !state.ShelteredWorkActive && pawn.Spawned && !pawn.Dead && !pawn.Downed && !pawn.InMentalState
                    && !Actuator.PlayerOrderActive(pawn, state.GearJobId) && ControlTable.ForPawn(pawn).Controlled;
         }
 

@@ -128,11 +128,7 @@ namespace SmarterCombatAI.Control
             return eligible;
         }
 
-        /// <summary>
-        /// Main-thread per-tick refresh from BrainDirector.AfterTick: interrupts peacetime work
-        /// immediately if the shelter is breached or invalidated, and kicks off peacetime work cleanly
-        /// when a hunkered colonist settles inside a sealed shelter.
-        /// </summary>
+        /// <summary>Recheck the shelter before scheduling this tick's decisions.</summary>
         internal static void RefreshPawn(BrainPawnState state, int tick)
         {
             if (state == null)
@@ -176,13 +172,9 @@ namespace SmarterCombatAI.Control
 
                 BrainDirector.NotifyEvent(pawn, DecisionEvent.Hazard);
             }
-            else if (!wasActive && eligible)
+            else if (!wasActive && eligible && Actuator.RunsIntentJob(pawn))
             {
-                // Just settled inside a safe shelter while holding Wait_Combat: yield immediately.
-                if (pawn.jobs != null && Actuator.RunsIntentJob(pawn) && pawn.CurJobDef == JobDefOf.Wait_Combat)
-                {
-                    pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
-                }
+                pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
             }
         }
 
@@ -220,7 +212,7 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            if (state.IntentFailed || state.GearJobId >= 0 || state.CarryTakee != null || state.InFlight)
+            if (state.GearJobId >= 0 || state.CarryTakee != null)
             {
                 return false;
             }
@@ -230,28 +222,11 @@ namespace SmarterCombatAI.Control
                 return false;
             }
 
-            if (pawn.mindState != null && ShelteredWorkRules.RecentlyHarmed(tick - pawn.mindState.lastHarmTick))
-            {
+            int sinceHarm = pawn.mindState == null ? int.MaxValue : tick - pawn.mindState.lastHarmTick;
+            if (!ShelteredWorkRules.CanWork(state.Intent.Kind, sinceHarm))
                 return false;
-            }
 
             Map map = pawn.Map;
-            if (map == null)
-            {
-                return false;
-            }
-
-            bool isIdle = state.Intent.Kind == IntentKind.Idle;
-            bool isMove = state.Intent.Kind == IntentKind.Move;
-            bool adjacentToEmbrasure = isMove && AdjacentToEmbrasure(pawn.Position, map);
-            bool atTarget = isMove && pawn.Position == state.Intent.Target.Cell;
-            int sinceChanged = state.Intent.ChangedTick >= 0 ? tick - state.Intent.ChangedTick : 0;
-            if (!ShelteredWorkRules.IntentAllowsYield(isIdle, isMove, atTarget, state.ShelteredWorkActive,
-                sinceChanged, adjacentToEmbrasure))
-            {
-                return false;
-            }
-
             snapshot = GetOrBuildSnapshot(map, pawn.Faction, tick);
             if (snapshot == null || !snapshot.HasHostiles)
             {
@@ -282,27 +257,6 @@ namespace SmarterCombatAI.Control
             }
 
             return true;
-        }
-
-        private static bool AdjacentToEmbrasure(IntVec3 pos, Map map)
-        {
-            EdificeGrid edifices = map.edificeGrid;
-            for (int i = 0; i < 4; i++)
-            {
-                IntVec3 adj = pos + GenAdj.CardinalDirections[i];
-                if (!adj.InBounds(map))
-                {
-                    continue;
-                }
-
-                Building b = edifices[adj];
-                if (b != null && b.def.Fillage == FillCategory.Partial && b.def.passability == Traversability.Impassable)
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static MapShelterSnapshot GetOrBuildSnapshot(Map map, Faction playerFaction, int tick)
@@ -402,7 +356,14 @@ namespace SmarterCombatAI.Control
                 bool needsSwap = !state.ShelteredWorkActive
                     || !activeDoorBlocks.TryGetValue(pawnId, out HashSet<int> existing)
                     || !ReferenceEquals(existing, snap.ExteriorDoorIds);
-                state.ShelteredWorkActive = true;
+                if (!state.ShelteredWorkActive)
+                {
+                    // An old decision must stay stale even if the shelter is breached before it returns.
+                    state.PendingDecision = null;
+                    state.ClearIntent();
+                    state.ShelteredWorkActive = true;
+                }
+
                 if (needsSwap)
                 {
                     var next = new Dictionary<int, HashSet<int>>(activeDoorBlocks);

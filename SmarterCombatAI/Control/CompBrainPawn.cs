@@ -67,7 +67,7 @@ namespace SmarterCombatAI.Control
         internal bool InFlight => PendingDecision != null;
         internal int RetryDecisionAt;
 
-        /// <summary>True while this undrafted colonist is emergently yielding to sheltered peacetime work.</summary>
+        /// <summary>RimWorld chooses indoor jobs while this colonist is safe.</summary>
         internal bool ShelteredWorkActive;
 
         // Coverage: the tick of the last check (-1 before the first) and what it found outside it ("" when covered).

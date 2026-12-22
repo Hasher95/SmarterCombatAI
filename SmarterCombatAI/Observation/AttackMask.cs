@@ -17,10 +17,6 @@ namespace SmarterCombatAI.Observation
     /// </summary>
     public static class AttackMask
     {
-        private const byte CeModeAimedBit = 1;
-        private const byte CeModeSnapshotBit = 2;
-        private const byte CeModeSuppressBit = 4;
-
         public static void Fill(DecisionContext context, Targets targets, ObservationFrame frame)
         {
             Pawn pawn = context.Pawn;
@@ -40,8 +36,9 @@ namespace SmarterCombatAI.Observation
             bool ceModes = verbs == CeAimModes.Slots.Count;
             VerbSlot primary = context.Primary;
             VerbSlot melee = context.Melee;
-            int aimedCol = -1, snapshotCol = -1, suppressCol = -1, meleeCol = -1;
-            byte ceRequestedMask = 0;
+            int meleeCol = -1;
+            Span<CeAimMask> modeBySlot = stackalloc CeAimMask[CeAimModes.Slots.Count];
+            CeAimMask ceReadyModes = CeAimMask.None;
             bool ceCanDamageZeroFill = false;
             bool vanillaPrimaryAvail = false;
             bool vanillaPrimaryFast = false;
@@ -54,41 +51,19 @@ namespace SmarterCombatAI.Observation
                 for (int v = 0; v < verbs; v++)
                 {
                     string name = layout.VerbSlots[v];
+                    CeAimMode mode = CeAimModes.OfSlot(name);
+                    modeBySlot[v] = CeAimModes.Mask(mode);
                     if (name == "melee")
                     {
                         meleeCol = v;
                     }
-                    else
-                    {
-                        CeAimMode mode = CeAimModes.OfSlot(name);
-                        if (mode == CeAimMode.AimedShot)
-                        {
-                            aimedCol = v;
-                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeAimedBit;
-                        }
-                        else if (mode == CeAimMode.Snapshot)
-                        {
-                            snapshotCol = v;
-                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeSnapshotBit;
-                        }
-                        else if (mode == CeAimMode.SuppressFire)
-                        {
-                            suppressCol = v;
-                            if (primary.Present && CeDetector.Api.SupportsMode(primary.Verb, mode)) ceRequestedMask |= CeModeSuppressBit;
-                        }
-                    }
                 }
 
-                if (ceRequestedMask != 0)
+                if (primary.Present)
                 {
-                    if (!CeDetector.Api.CanFire(primary.Verb) || !primary.Verb.Available())
-                    {
-                        ceRequestedMask = 0;
-                    }
-                    else
-                    {
+                    ceReadyModes = CeDetector.Api.AvailableModes(primary.Verb);
+                    if (ceReadyModes != CeAimMask.None)
                         ceCanDamageZeroFill = CeDetector.Api.CanDamageZeroFill(primary.Verb);
-                    }
                 }
             }
             else if (primary.Present && !primary.Melee)
@@ -119,17 +94,19 @@ namespace SmarterCombatAI.Observation
 
                     if (ceModes)
                     {
-                        if (ceRequestedMask != 0 && TargetAllowedBase(context, target, melee: false, hasArea, areaCenter, areaRadius)
+                        if (ceReadyModes != CeAimMask.None && TargetAllowedBase(context, target, melee: false, hasArea, areaCenter, areaRadius)
                             && (target.HasThing || primary.CanTargetLocations))
                         {
                             bool zeroFillBlocked = target.HasThing && !(target.Thing is Pawn)
                                 && target.Thing.def.Fillage == FillCategory.None && !ceCanDamageZeroFill;
                             if (!zeroFillBlocked)
                             {
-                                byte allowed = CeDetector.Api.CanHitModes(primary.Verb, pawn.Position, target, ceRequestedMask);
-                                if (aimedCol >= 0) mask[rowBase + aimedCol] = (allowed & CeModeAimedBit) != 0 ? (byte)1 : (byte)0;
-                                if (snapshotCol >= 0) mask[rowBase + snapshotCol] = (allowed & CeModeSnapshotBit) != 0 ? (byte)1 : (byte)0;
-                                if (suppressCol >= 0) mask[rowBase + suppressCol] = (allowed & CeModeSuppressBit) != 0 ? (byte)1 : (byte)0;
+                                CeAimMask allowed = CeDetector.Api.CanHitModes(primary.Verb, pawn.Position, target, ceReadyModes);
+                                for (int v = 0; v < verbs; v++)
+                                {
+                                    if (modeBySlot[v] != CeAimMask.None)
+                                        mask[rowBase + v] = (allowed & modeBySlot[v]) != CeAimMask.None ? (byte)1 : (byte)0;
+                                }
                             }
                         }
 

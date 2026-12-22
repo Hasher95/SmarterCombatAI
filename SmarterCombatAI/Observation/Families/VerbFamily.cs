@@ -66,6 +66,7 @@ namespace SmarterCombatAI.Observation.Families
             Verb cachedVerb = null;
             CeVerbValues cachedCeState = default;
             bool cachedVerbAvail = false;
+            CeAimMask availableModes = CeAimMask.None;
             float cachedVerbRange = 0f;
             float cachedVerbMinRange = 0f;
             int cachedVerbCooldown = 0;
@@ -85,7 +86,10 @@ namespace SmarterCombatAI.Observation.Families
                 if (!ReferenceEquals(verb.Verb, cachedVerb))
                 {
                     cachedVerb = verb.Verb;
-                    cachedVerbAvail = context.CanAct && (!usesCe || verb.Melee || CeDetector.Api.CanFire(cachedVerb)) && cachedVerb.Available();
+                    if (usesCe && !verb.Melee)
+                        availableModes = context.CanAct ? CeDetector.Api.AvailableModes(cachedVerb) : CeAimMask.None;
+                    else
+                        cachedVerbAvail = context.CanAct && cachedVerb.Available();
                     cachedVerbRange = usesCe ? CeDetector.Api.EffectiveRange(cachedVerb) : cachedVerb.EffectiveRange;
                     cachedVerbMinRange = verb.Melee
                         ? cachedVerb.verbProps.EffectiveMinRange(LocalTargetInfo.Invalid, pawn)
@@ -103,7 +107,11 @@ namespace SmarterCombatAI.Observation.Families
                 {
                     ce.Write(writer, row, cachedCeState);
                     if (!verb.Melee)
-                        weapon = CeDetector.Api.ForMode(pawn, verb.Verb, CeAimModes.OfSlot(name), weapon, cachedCeState.Recoil);
+                    {
+                        CeAimMode mode = CeAimModes.OfSlot(name);
+                        cachedVerbAvail = (availableModes & CeAimModes.Mask(mode)) != CeAimMask.None;
+                        weapon = CeDetector.Api.ForMode(pawn, verb.Verb, mode, weapon, cachedCeState.Recoil);
+                    }
                 }
 
                 WriteRow(writer, verb, context, weapon, cachedVerbAvail, cachedVerbRange, cachedVerbMinRange, cachedVerbCooldown);

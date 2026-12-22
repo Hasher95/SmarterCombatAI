@@ -186,7 +186,7 @@ namespace SmarterCombatAI.CombatExtended
 
             if (!ammo.HasMagazine) return null;
             ammo.TryStartReload();
-            InvalidatePerTickVerbCaches();
+            CeVerbCache.Clear();
             return Reloading(pawn) ? null : "Combat Extended did not start reloading";
         }
 

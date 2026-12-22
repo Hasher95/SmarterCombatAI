@@ -55,6 +55,7 @@ namespace SmarterCombatAI.Control
         public override void MapRemoved()
         {
             ModelHost.Source?.ResetObservations(map);
+            CeDetector.Api?.ClearVerbCache();
             MapGeometryMirror.Forget(map);
             MapBuildingCache.InvalidateAll();
         }

@@ -21,10 +21,12 @@ namespace SmarterCombatAI.CombatExtended
         void Candidate(Map map, IntVec3 cell, ref CandidateValues values);
 
         bool SupportsMode(Verb verb, CeAimMode mode);
-        bool CanFire(Verb verb);
+        CeAimMask AvailableModes(Verb verb);
         bool CanDamageZeroFill(Verb verb);
         bool CanHit(Verb verb, CeAimMode mode, IntVec3 origin, LocalTargetInfo target);
-        byte CanHitModes(Verb verb, IntVec3 origin, LocalTargetInfo target, byte requestedMask);
+        // Reuse AvailableModes for all targets in a decision.
+        CeAimMask CanHitModes(Verb verb, IntVec3 origin, LocalTargetInfo target, CeAimMask supported);
+        void ClearVerbCache();
         bool CanHitTargetFrom(Verb verb, IntVec3 origin, LocalTargetInfo target);
         bool TryFindShootLine(Verb verb, IntVec3 root, LocalTargetInfo target, bool ignoreRange, out ShootLine line);
         float EffectiveRange(Verb verb);

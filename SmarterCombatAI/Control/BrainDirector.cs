@@ -58,6 +58,7 @@ namespace SmarterCombatAI.Control
             instance = this;
             ControlledCount = 0;
             Flying.Clear();
+            CeDetector.Api?.ClearVerbCache();
             MapGeometryMirror.ResetStaticCache();
             MapBuildingCache.InvalidateAll();
             ShelteredWork.ResetStaticCache();

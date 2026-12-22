@@ -31,41 +31,7 @@ namespace SmarterCombatAI.Observation
         private readonly List<IntVec3> centres = new List<IntVec3>();
         private readonly List<Scored> scored = new List<Scored>();
         private readonly List<Pawn> allies = new List<Pawn>();
-        private readonly HashSet<int> seenGearCells = new HashSet<int>();
-        private readonly Dictionary<ApparelUpgradeKey, GearValues> apparelGearMemo = new Dictionary<ApparelUpgradeKey, GearValues>();
-        private readonly Dictionary<int, GearValues> cellGearCache = new Dictionary<int, GearValues>();
-
-        private readonly struct ApparelUpgradeKey : IEquatable<ApparelUpgradeKey>
-        {
-            public readonly ThingDef Def;
-            public readonly ThingDef Stuff;
-            public readonly QualityCategory Quality;
-            public readonly int HpBucket;
-
-            public ApparelUpgradeKey(ThingDef def, ThingDef stuff, QualityCategory quality, int hpBucket)
-            {
-                Def = def;
-                Stuff = stuff;
-                Quality = quality;
-                HpBucket = hpBucket;
-            }
-
-            public bool Equals(ApparelUpgradeKey other) =>
-                Def == other.Def && Stuff == other.Stuff && Quality == other.Quality && HpBucket == other.HpBucket;
-
-            public override bool Equals(object obj) => obj is ApparelUpgradeKey other && Equals(other);
-
-            public override int GetHashCode()
-            {
-                unchecked
-                {
-                    int h = Def?.shortHash ?? 0;
-                    h = h * 397 ^ (Stuff?.shortHash ?? 0);
-                    h = h * 397 ^ (int)Quality;
-                    return h * 397 ^ HpBucket;
-                }
-            }
-        }
+        private readonly Dictionary<IntVec3, GearValues> gearByCell = new();
 
         private DecisionContext ctx;
         private Map map;
@@ -75,7 +41,7 @@ namespace SmarterCombatAI.Observation
         private bool supportsGear;
         private bool combatExtended;
         private ArmorRatings gearBefore;
-        private PawnReader.PawnNaturalArmor gearNaturalArmor;
+        private PawnArmor.Layer gearNaturalArmor;
         private bool hasGearNaturalArmor;
 
         public AbilityCellStage(SchemaBinding binding, SightCache sight)
@@ -109,7 +75,7 @@ namespace SmarterCombatAI.Observation
             {
                 gearBefore = builder.MyArmor;
                 hasGearNaturalArmor = false;
-                cellGearCache.Clear();
+                gearByCell.Clear();
             }
             sight.Sync(map, context.Tick);
             sight.Mirror?.SyncStandingPawns(context.Tick, force: !builder.PawnCache.BatchActive);
@@ -699,89 +665,54 @@ namespace SmarterCombatAI.Observation
             }
 
             scored.Clear();
-            seenGearCells.Clear();
-            apparelGearMemo.Clear();
-            if (!combatExtended && !hasGearNaturalArmor)
+            foreach (Thing item in map.listerThings.ThingsInGroup(ThingRequestGroup.Apparel))
             {
-                gearNaturalArmor = PawnReader.ReadNaturalArmor(me);
-                hasGearNaturalArmor = true;
+                if (ctx.TravelTicks(item.Position) >= 0)
+                    ScoreGear(item.Position, item.Position);
             }
 
-            int order = 0;
-            List<Thing> apparel = map.listerThings.ThingsInGroup(ThingRequestGroup.Apparel);
-            for (int i = 0; i < apparel.Count; i++)
+            foreach (Building_OutfitStand stand in MapBuildingCache.OutfitStands(map))
             {
-                IntVec3 cell = apparel[i].Position;
-                if (ctx.TravelTicks(cell) < 0)
-                {
-                    continue;
-                }
-
-                int cellIdx = map.cellIndices.CellToIndex(cell);
-                if (!seenGearCells.Add(cellIdx))
-                {
-                    continue;
-                }
-
-                GearValues described;
-                Apparel first = GearOrders.ApparelAt(map, cell);
-                if (first != null && !CompBiocodable.IsBiocoded(first))
-                {
-                    QualityCategory quality = first.TryGetQuality(out QualityCategory q) ? q : QualityCategory.Normal;
-                    int hpBucket = combatExtended ? first.HitPoints : 0;
-                    var key = new ApparelUpgradeKey(first.def, first.Stuff, quality, hpBucket);
-                    if (!apparelGearMemo.TryGetValue(key, out described))
-                    {
-                        described = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
-                        apparelGearMemo[key] = described;
-                    }
-                }
-                else
-                {
-                    described = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
-                }
-
-                cellGearCache[cellIdx] = described;
-                scored.Add(new Scored
-                {
-                    Cell = cell,
-                    Primary = described.Upgrade ? 0f : 1f,
-                    Secondary = cell.DistanceToSquared(me.Position),
-                    Order = order++,
-                });
-            }
-
-            List<Building_OutfitStand> stands = MapBuildingCache.OutfitStands(map);
-            for (int i = 0; i < stands.Count; i++)
-            {
-                Building_OutfitStand stand = stands[i];
-                if (!GearOrders.CanSwapAtStand(me, stand))
-                {
-                    continue;
-                }
-
-                IntVec3 seat = stand.InteractionCell;
-                if (ctx.TravelTicks(seat) < 0)
-                {
-                    continue;
-                }
-
-                GearValues gear = GearOrders.Describe(me, stand.Position, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
-                cellGearCache[map.cellIndices.CellToIndex(stand.Position)] = gear;
-                scored.Add(new Scored
-                {
-                    Cell = stand.Position,
-                    Primary = gear.Upgrade ? 0f : 1f,
-                    Secondary = seat.DistanceToSquared(me.Position),
-                    Order = order++,
-                });
+                if (GearOrders.CanSwapAtStand(me, stand) && ctx.TravelTicks(stand.InteractionCell) >= 0)
+                    ScoreGear(stand.Position, stand.InteractionCell);
             }
 
             scored.Sort(ScoredOrder.Instance);
             foreach (Scored entry in scored)
-            {
                 Add(AbilityCellGenerator.Gear, entry.Cell);
+        }
+
+        private void ScoreGear(IntVec3 cell, IntVec3 interactionCell)
+        {
+            // A wear order selects the first piece of apparel on the cell.
+            if (gearByCell.ContainsKey(cell))
+                return;
+
+            GearValues preview = PreviewGear(cell);
+            scored.Add(new Scored
+            {
+                Cell = cell,
+                Primary = preview.Upgrade ? 0f : 1f,
+                Secondary = interactionCell.DistanceToSquared(me.Position),
+                Order = scored.Count,
+            });
+        }
+
+        private GearValues PreviewGear(IntVec3 cell)
+        {
+            // Mods can give two otherwise identical items different stats. Reuse only this cell's preview.
+            if (gearByCell.TryGetValue(cell, out GearValues preview))
+                return preview;
+
+            if (!combatExtended && !hasGearNaturalArmor)
+            {
+                gearNaturalArmor = PawnArmor.Natural(me);
+                hasGearNaturalArmor = true;
             }
+
+            preview = GearOrders.Describe(me, cell, combatExtended, in gearBefore, in gearNaturalArmor);
+            gearByCell.Add(cell, preview);
+            return preview;
         }
 
         private AbilityCellValues Features(IntVec3 cell)
@@ -817,23 +748,7 @@ namespace SmarterCombatAI.Observation
             }
 
             if (supportsGear)
-            {
-                int cellIdx = map.cellIndices.CellToIndex(cell);
-                if (cellGearCache.TryGetValue(cellIdx, out GearValues cachedGear))
-                {
-                    v.Gear = cachedGear;
-                }
-                else
-                {
-                    if (!combatExtended && !hasGearNaturalArmor)
-                    {
-                        gearNaturalArmor = PawnReader.ReadNaturalArmor(me);
-                        hasGearNaturalArmor = true;
-                    }
-
-                    v.Gear = GearOrders.Describe(me, cell, combatExtended, gearBefore, hasGearNaturalArmor, in gearNaturalArmor);
-                }
-            }
+                v.Gear = PreviewGear(cell);
 
             v.TravelTicks = ctx.TravelTicks(cell);
             v.Standable = cell.Standable(map);

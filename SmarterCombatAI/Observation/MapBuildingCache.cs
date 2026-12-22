@@ -83,8 +83,7 @@ namespace SmarterCombatAI.Observation
             hasBlockingEdifice = false;
             cachedBuildingCount = -1;
             cachedWeaponCount = -1;
-            PawnReader.ClearApparelStatCache();
-            GearOrders.ClearCache();
+            PawnArmor.Clear();
             Targets.ClearStaticCache();
         }
 

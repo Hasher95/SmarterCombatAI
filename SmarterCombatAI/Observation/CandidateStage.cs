@@ -463,7 +463,7 @@ namespace SmarterCombatAI.Observation
                     {
                         if (!wasInit && selfSnap.ShotProfile.Initialized)
                         {
-                            currentBuilder.PawnCache.StoreShotProfile(me, in selfSnap.ShotProfile);
+                            currentBuilder.PawnCache.Stats.StoreShotProfile(me, in selfSnap.ShotProfile);
                         }
 
                         v.MyHitChance = Mathf.Max(v.MyHitChance, mine);
@@ -483,7 +483,7 @@ namespace SmarterCombatAI.Observation
                     {
                         if (!wasInit && threatSnap.ShotProfile.Initialized)
                         {
-                            currentBuilder.PawnCache.StoreShotProfile(opponent, in threatSnap.ShotProfile);
+                            currentBuilder.PawnCache.Stats.StoreShotProfile(opponent, in threatSnap.ShotProfile);
                         }
 
                         v.TheirHitChance = Mathf.Max(v.TheirHitChance, theirs);

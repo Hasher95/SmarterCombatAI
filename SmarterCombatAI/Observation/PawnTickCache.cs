@@ -5,25 +5,14 @@ using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
-using SmarterCombatAI.Replay;
 using Verse;
 using Verse.AI;
 
 namespace SmarterCombatAI.Observation
 {
-    /// <summary>
-    /// Reusable per-pawn observation snapshot shared within one <see cref="ObservationBuilder.Build"/>
-    /// call and across decisions in the same tick batch (when no orders are applied between reads).
-    /// During live play, slow stats are split across independent weapon, armor, and body caches
-    /// (up to 120 ticks) so continuous bleeding/pain changes never thrash unrelated stat lookups.
-    /// CE ammunition, firing mode and suppression are read each tick.
-    /// </summary>
+    /// <summary>Shares one snapshot per pawn between decisions made before the next order is applied.</summary>
     internal sealed class PawnTickCache
     {
-        private const int StatCacheMaxAgeTicks = 120;
-        private const int ReadyAbilitiesMaxAgeTicks = 15;
-        private const int StatCacheMaxEntries = 1024;
-
         private static readonly AccessTools.FieldRef<PawnDestinationReservationManager, Dictionary<Faction, PawnDestinationReservationManager.PawnDestinationSet>> ReservedDestinationsRef =
             AccessTools.FieldRefAccess<PawnDestinationReservationManager, Dictionary<Faction, PawnDestinationReservationManager.PawnDestinationSet>>("reservedDestinations");
         private static readonly Dictionary<ThingDef, bool> CauseGameConditionDefCache = new Dictionary<ThingDef, bool>(64);
@@ -41,11 +30,7 @@ namespace SmarterCombatAI.Observation
 
         public bool BatchActive => batchActive;
 
-        private readonly Dictionary<int, CachedPawnWeapon> weaponCache = new Dictionary<int, CachedPawnWeapon>(256);
-        private readonly Dictionary<int, CachedPawnArmor> armorCache = new Dictionary<int, CachedPawnArmor>(256);
-        private readonly Dictionary<int, CachedPawnBody> bodyCache = new Dictionary<int, CachedPawnBody>(256);
-        private readonly Dictionary<int, CachedReadyAbilities> readyAbilitiesCache = new Dictionary<int, CachedReadyAbilities>(256);
-        private Map statCacheMap;
+        public PawnStatsCache Stats { get; } = new PawnStatsCache();
 
         // Per-map, per-tick pre-read summary of AllPawnsSpawned for DecisionContext.CollectPawns
         // and active destination reservations for CandidateStage.Features.
@@ -96,28 +81,13 @@ namespace SmarterCombatAI.Observation
                 tick = currentTick;
             }
 
-            if (statCacheMap != currentMap
-                || weaponCache.Count > StatCacheMaxEntries
-                || armorCache.Count > StatCacheMaxEntries
-                || bodyCache.Count > StatCacheMaxEntries
-                || readyAbilitiesCache.Count > StatCacheMaxEntries)
-            {
-                weaponCache.Clear();
-                armorCache.Clear();
-                bodyCache.Clear();
-                readyAbilitiesCache.Clear();
-                statCacheMap = currentMap;
-            }
+            Stats.Sync(currentMap, currentTick, batchActive);
         }
 
         public void Clear()
         {
             ClearTick();
-            weaponCache.Clear();
-            armorCache.Clear();
-            bodyCache.Clear();
-            readyAbilitiesCache.Clear();
-            statCacheMap = null;
+            Stats.Clear();
         }
 
         private void ClearTick()
@@ -402,7 +372,7 @@ namespace SmarterCombatAI.Observation
             s.PrimarySlot = DecisionContext.PrimarySlot(pawn);
             s.Stance = PawnReader.Stance(pawn);
 
-            ReadStats(pawn, builder.UsesCombatExtended, hediffs, ref s);
+            Stats.Read(pawn, builder.UsesCombatExtended, hediffs, ref s);
 
             s.ShieldFraction = PawnReader.ShieldFraction(s.Shield, s.ShieldMaxEnergy);
             s.ShieldResetTicks = PawnReader.ShieldResetTicks(s.Shield);
@@ -447,399 +417,16 @@ namespace SmarterCombatAI.Observation
             return ref s;
         }
 
-        private void ReadStats(Pawn pawn, bool combatExtended, List<Hediff> hediffs, ref PawnSnapshot snapshot)
-        {
-            bool cache = batchActive && !LiveCombatReplay.Enabled;
-            int id = pawn.thingIDNumber;
-            int apparelHash = 0;
-            int nonInjuryHediffHash = 0;
-            List<Apparel> worn = pawn.apparel?.WornApparel;
-
-            if (cache)
-            {
-                apparelHash = ComputeApparelHash(worn);
-                nonInjuryHediffHash = ComputeNonInjuryHediffHash(hediffs);
-            }
-
-            // 1. Body cache: shield ref/max energy, pack-owner flag, psychic sensitivity/level, pain-shock stats.
-            if (cache && bodyCache.TryGetValue(id, out CachedPawnBody cachedBody)
-                && tick >= cachedBody.Tick && tick - cachedBody.Tick < StatCacheMaxAgeTicks
-                && cachedBody.ApparelHash == apparelHash
-                && cachedBody.NonInjuryHediffHash == nonInjuryHediffHash
-                && cachedBody.Downed == pawn.Downed)
-            {
-                snapshot.Shield = cachedBody.Shield;
-                snapshot.ShieldMaxEnergy = cachedBody.ShieldMaxEnergy;
-                snapshot.HasPackOwner = cachedBody.HasPackOwner;
-                snapshot.Psychic = ReadDynamicPsychic(pawn, cachedBody.PsychicSensitivity, cachedBody.PsylinkLevel);
-                snapshot.DownStats = BuildDownStats(pawn, snapshot.Shield, cachedBody.CanPainShock,
-                    cachedBody.HealthScale, cachedBody.PainFactorProduct, cachedBody.PainShockThreshold);
-            }
-            else
-            {
-                CompShield shield = PawnReader.Shield(pawn);
-                float shieldMax = shield != null ? shield.parent.GetStatValue(StatDefOf.EnergyShieldEnergyMax) : 0f;
-                bool hasPackOwner = Usables.WornHasPackOwner(worn);
-                snapshot.Shield = shield;
-                snapshot.ShieldMaxEnergy = shieldMax;
-                snapshot.HasPackOwner = hasPackOwner;
-                snapshot.Psychic = PawnReader.Psychic(pawn);
-                snapshot.DownStats = PawnReader.ReadDownStats(pawn, shield);
-                if (cache)
-                {
-                    bodyCache[id] = new CachedPawnBody
-                    {
-                        Tick = tick,
-                        ApparelHash = apparelHash,
-                        NonInjuryHediffHash = nonInjuryHediffHash,
-                        Downed = pawn.Downed,
-                        Shield = shield,
-                        ShieldMaxEnergy = shieldMax,
-                        HasPackOwner = hasPackOwner,
-                        PsychicSensitivity = snapshot.Psychic.Sensitivity,
-                        PsylinkLevel = snapshot.Psychic.PsylinkLevel,
-                        CanPainShock = snapshot.DownStats.CanPainShock,
-                        HealthScale = snapshot.DownStats.HealthScale,
-                        PainFactorProduct = snapshot.DownStats.PainFactorProduct,
-                        PainShockThreshold = snapshot.DownStats.PainShockThreshold,
-                    };
-                }
-            }
-
-            // 2. Armor cache: depends only on worn apparel and non-injury hediffs.
-            CachedPawnArmor cachedArmor = default;
-            if (cache && armorCache.TryGetValue(id, out cachedArmor)
-                && tick >= cachedArmor.Tick && tick - cachedArmor.Tick < StatCacheMaxAgeTicks
-                && cachedArmor.ApparelHash == apparelHash
-                && cachedArmor.NonInjuryHediffHash == nonInjuryHediffHash)
-            {
-                snapshot.Armor = cachedArmor.Armor;
-                snapshot.CeArmor = cachedArmor.CeArmor;
-            }
-            else
-            {
-                if (combatExtended)
-                {
-                    snapshot.CeArmor = cachedArmor.CeArmor ?? new CeArmorProfile();
-                    snapshot.Armor = CeDetector.Api.ReadArmor(pawn, worn, snapshot.CeArmor);
-                }
-                else
-                {
-                    snapshot.Armor = PawnReader.Armor(pawn, worn);
-                }
-
-                if (cache)
-                {
-                    armorCache[id] = new CachedPawnArmor
-                    {
-                        Tick = tick,
-                        ApparelHash = apparelHash,
-                        NonInjuryHediffHash = nonInjuryHediffHash,
-                        Armor = snapshot.Armor,
-                        CeArmor = snapshot.CeArmor,
-                    };
-                }
-            }
-
-            // 3. Weapon + CE penetration cache: immune to continuous bleeding/pain changes until capacities shift.
-            WeaponFingerprint wfp = default;
-            if (cache)
-            {
-                Thing primary = pawn.equipment?.Primary;
-                int ceWeaponKey = combatExtended ? CeDetector.Api.WeaponCacheKey(pawn, snapshot.PrimarySlot.Verb) : 0;
-                wfp = new WeaponFingerprint
-                {
-                    PrimaryId = primary?.thingIDNumber ?? 0,
-                    PrimaryHp = primary?.HitPoints ?? 0,
-                    CeWeaponKey = ceWeaponKey,
-                    ApparelHash = apparelHash,
-                    NonInjuryHediffHash = nonInjuryHediffHash,
-                    ManipBits = BitConverter.SingleToInt32Bits(snapshot.Health.Manipulation),
-                    SightBits = BitConverter.SingleToInt32Bits(snapshot.Health.Sight),
-                    ConscBits = BitConverter.SingleToInt32Bits(snapshot.Health.Consciousness),
-                };
-                if (weaponCache.TryGetValue(id, out CachedPawnWeapon cachedWeapon)
-                    && tick >= cachedWeapon.Tick && tick - cachedWeapon.Tick < StatCacheMaxAgeTicks
-                    && cachedWeapon.Fingerprint.Equals(wfp))
-                {
-                    snapshot.Weapon = cachedWeapon.Weapon;
-                    snapshot.CePenetration = cachedWeapon.CePenetration;
-                    snapshot.ShotProfile = cachedWeapon.ShotProfile;
-                    return;
-                }
-            }
-
-            snapshot.Weapon = PawnReader.Weapon(pawn);
-            if (combatExtended)
-            {
-                snapshot.Weapon = CeDetector.Api.Weapon(snapshot.PrimarySlot.Verb, snapshot.Weapon);
-                snapshot.CePenetration = CeDetector.Api.Penetration(snapshot.PrimarySlot.Verb ?? DecisionContext.FirstMeleeVerb(pawn));
-            }
-
-            if (snapshot.PrimarySlot.Present && snapshot.Weapon.Ranged)
-            {
-                // Leave ShotProfile lazy until CellShots actually needs it (teammates never call CellShots);
-                // StoreShotProfile writes it back into weaponCache so hit-chance queries reuse it for 120 ticks.
-                snapshot.ShotProfile = default;
-            }
-
-            if (cache)
-            {
-                weaponCache[id] = new CachedPawnWeapon
-                {
-                    Tick = tick,
-                    Fingerprint = wfp,
-                    Weapon = snapshot.Weapon,
-                    CePenetration = snapshot.CePenetration,
-                    ShotProfile = default,
-                };
-            }
-        }
-
-        /// <summary>Persists a lazily built ShooterProfile back into weaponCache for 120-tick reuse.</summary>
-        public void StoreShotProfile(Pawn pawn, in CellShots.ShooterProfile profile)
-        {
-            if (!batchActive || LiveCombatReplay.Enabled || !profile.Initialized)
-            {
-                return;
-            }
-
-            int id = pawn.thingIDNumber;
-            if (weaponCache.TryGetValue(id, out CachedPawnWeapon cached))
-            {
-                cached.ShotProfile = profile;
-                weaponCache[id] = cached;
-            }
-        }
-
-        /// <summary>Fast weapon-summary lookup for background prep packing without building a full PawnSnapshot.</summary>
         internal WeaponSummary GetWeaponSummary(Pawn pawn, bool combatExtended)
         {
-            int id = pawn.thingIDNumber;
-            if (indexById.TryGetValue(id, out int idx))
+            if (indexById.TryGetValue(pawn.thingIDNumber, out int index))
             {
-                return slots[idx].Weapon;
+                return slots[index].Weapon;
             }
 
-            if (batchActive && !LiveCombatReplay.Enabled && weaponCache.TryGetValue(id, out CachedPawnWeapon cached)
-                && tick >= cached.Tick && tick - cached.Tick < StatCacheMaxAgeTicks)
-            {
-                Thing primary = pawn.equipment?.Primary;
-                Verb primaryVerb = pawn.equipment?.PrimaryEq?.PrimaryVerb;
-                if (primaryVerb != null && primaryVerb.IsMeleeAttack)
-                {
-                    primaryVerb = null;
-                }
-
-                int primaryId = primary?.thingIDNumber ?? 0;
-                int primaryHp = primary?.HitPoints ?? 0;
-                if (cached.Fingerprint.PrimaryId == primaryId && cached.Fingerprint.PrimaryHp == primaryHp)
-                {
-                    int ceWeaponKey = combatExtended ? CeDetector.Api.WeaponCacheKey(pawn, primaryVerb) : 0;
-                    if (cached.Fingerprint.CeWeaponKey == ceWeaponKey)
-                    {
-                        return cached.Weapon;
-                    }
-                }
-            }
-
-            WeaponSummary weapon = PawnReader.Weapon(pawn);
-            if (combatExtended)
-            {
-                Verb primaryVerb = DecisionContext.PrimarySlot(pawn).Verb;
-                weapon = CeDetector.Api.Weapon(primaryVerb, weapon);
-            }
-
-            return weapon;
-        }
-
-        public int GetReadyAbilities(ref PawnSnapshot s, Pawn pawn, ObservationBuilder builder)
-        {
-            if (!s.HasReadyAbilities)
-            {
-                bool useCache = batchActive && !LiveCombatReplay.Enabled;
-                if (!s.HasPackOwner && s.CarriedCombatDrugs == 0 && !Usables.HasCoveredAbility(pawn, UsableSet.Base))
-                {
-                    s.ReadyAbilities = builder.UsesCombatExtended ? CeDetector.Api.CountReadyAmmo(pawn) : 0;
-                }
-                else if (useCache)
-                {
-                    ReadyAbilitiesKey key = ComputeReadyAbilitiesKey(pawn, in s, builder.UsesCombatExtended);
-                    int id = pawn.thingIDNumber;
-                    if (readyAbilitiesCache.TryGetValue(id, out CachedReadyAbilities cached)
-                        && tick >= cached.Tick && tick - cached.Tick < ReadyAbilitiesMaxAgeTicks
-                        && cached.Key.Equals(key))
-                    {
-                        s.ReadyAbilities = cached.Count;
-                    }
-                    else
-                    {
-                        int ready = Usables.CountReady(pawn, builder.UsableScratch, builder.UsesCombatExtended);
-                        s.ReadyAbilities = ready;
-                        readyAbilitiesCache[id] = new CachedReadyAbilities { Tick = tick, Key = key, Count = ready };
-                    }
-                }
-                else
-                {
-                    s.ReadyAbilities = Usables.CountReady(pawn, builder.UsableScratch, builder.UsesCombatExtended);
-                }
-
-                s.HasReadyAbilities = true;
-            }
-
-            return s.ReadyAbilities;
-        }
-
-        private static ReadyAbilitiesKey ComputeReadyAbilitiesKey(Pawn pawn, in PawnSnapshot s, bool ce)
-        {
-            int abilityState = 0;
-            List<Ability> abilities = pawn.abilities?.AllAbilitiesForReading;
-            if (abilities != null)
-            {
-                abilityState = abilities.Count * 1000003;
-                for (int i = 0; i < abilities.Count; i++)
-                {
-                    Ability a = abilities[i];
-                    unchecked
-                    {
-                        abilityState = (abilityState * 31) ^ (a.OnCooldown ? 1 : 0);
-                        abilityState = (abilityState * 31) ^ a.RemainingCharges;
-                    }
-                }
-            }
-
-            int psyHash = 0;
-            if (s.Psychic.PsylinkLevel > 0 && pawn.psychicEntropy != null)
-            {
-                unchecked
-                {
-                    psyHash = ((int)(s.Psychic.Psyfocus * 1000f) * 31) ^ (int)(s.Psychic.EntropyFraction * 1000f);
-                }
-            }
-
-            int invCount = pawn.inventory?.innerContainer?.Count ?? 0;
-            Job cur = pawn.jobs?.curJob;
-            int jobHash = cur == null ? 0 : (cur.def?.shortHash ?? -1);
-            int ceHash = 0;
-            if (ce)
-            {
-                unchecked
-                {
-                    ceHash = (BitConverter.SingleToInt32Bits(s.CeState.Magazine) * 31) ^ (s.CeState.Reloading ? 1 : 0);
-                    ceHash = (ceHash * 31) ^ (pawn.equipment?.Primary?.thingIDNumber ?? 0);
-                }
-            }
-
-            return new ReadyAbilitiesKey
-            {
-                Downed = pawn.Downed,
-                InMentalState = pawn.InMentalState,
-                CarriedCombatDrugs = s.CarriedCombatDrugs,
-                InventoryCount = invCount,
-                JobHash = jobHash,
-                AbilityState = abilityState,
-                PsyHash = psyHash,
-                CeHash = ceHash,
-            };
-        }
-
-        private static PsychicState ReadDynamicPsychic(Pawn pawn, float sensitivity, int psylinkLevel)
-        {
-            var state = new PsychicState();
-            Pawn_PsychicEntropyTracker entropy = pawn.psychicEntropy;
-            if (entropy == null)
-            {
-                return state;
-            }
-
-            state.Sensitivity = sensitivity;
-            state.EntropyFraction = entropy.EntropyRelativeValue;
-            state.PsylinkLevel = psylinkLevel;
-            if (psylinkLevel > 0)
-            {
-                state.Psyfocus = UnityEngine.Mathf.Clamp01(entropy.CurrentPsyfocus);
-                state.MaxEntropy = entropy.MaxEntropy;
-            }
-
-            return state;
-        }
-
-        private static PawnReader.DownStats BuildDownStats(Pawn victim, CompShield shield,
-            bool canPainShock, float healthScale, float painFactorProduct, float painShockThreshold)
-        {
-            var stats = new PawnReader.DownStats
-            {
-                DownedOrDead = victim.Downed || victim.Dead,
-            };
-            if (stats.DownedOrDead)
-            {
-                return stats;
-            }
-
-            stats.CanPainShock = canPainShock;
-            if (canPainShock)
-            {
-                stats.HealthScale = healthScale;
-                stats.PainFactorProduct = painFactorProduct;
-                stats.PainShockThreshold = painShockThreshold;
-                stats.PainMargin = painShockThreshold - victim.health.hediffSet.PainTotal;
-            }
-
-            if (shield != null && PawnReader.ShieldResetTicks(shield) <= 0)
-            {
-                stats.ShieldActive = true;
-                stats.ShieldEnergy = shield.Energy;
-                stats.ShieldEnergyLossPerDamage = ((CompProperties_Shield)shield.props).energyLossPerDamage;
-            }
-
-            return stats;
-        }
-
-        private static int ComputeApparelHash(List<Apparel> worn)
-        {
-            if (worn == null || worn.Count == 0)
-            {
-                return 0;
-            }
-
-            int h = worn.Count * 1000003;
-            for (int i = 0; i < worn.Count; i++)
-            {
-                unchecked
-                {
-                    h = (h * 31) ^ worn[i].thingIDNumber;
-                    h = (h * 31) ^ worn[i].HitPoints;
-                }
-            }
-
-            return h;
-        }
-
-        private static int ComputeNonInjuryHediffHash(List<Hediff> hediffs)
-        {
-            int count = hediffs.Count;
-            if (count == 0)
-            {
-                return 0;
-            }
-
-            int h = 17;
-            for (int i = 0; i < count; i++)
-            {
-                Hediff hediff = hediffs[i];
-                if (hediff is Hediff_Injury)
-                {
-                    continue;
-                }
-
-                unchecked
-                {
-                    h = (h * 31) ^ hediff.def.shortHash;
-                    h = (h * 31) ^ hediff.CurStageIndex;
-                }
-            }
-
-            return h;
+            // Preparation runs before the observation builder opens its first frame.
+            Stats.Sync(pawn.MapHeld, tick, batchActive);
+            return Stats.WeaponForPrep(pawn, combatExtended);
         }
 
         internal struct SpawnedPawnEntry
@@ -856,92 +443,6 @@ namespace SmarterCombatAI.Observation
             public bool Invisible;
             public bool PeacefulNonCombatant;
             public bool SimpleHostility;
-        }
-
-        private struct WeaponFingerprint : IEquatable<WeaponFingerprint>
-        {
-            public int PrimaryId;
-            public int PrimaryHp;
-            public int CeWeaponKey;
-            public int ApparelHash;
-            public int NonInjuryHediffHash;
-            public int ManipBits;
-            public int SightBits;
-            public int ConscBits;
-
-            public bool Equals(WeaponFingerprint o) =>
-                PrimaryId == o.PrimaryId
-                && PrimaryHp == o.PrimaryHp
-                && CeWeaponKey == o.CeWeaponKey
-                && ApparelHash == o.ApparelHash
-                && NonInjuryHediffHash == o.NonInjuryHediffHash
-                && ManipBits == o.ManipBits
-                && SightBits == o.SightBits
-                && ConscBits == o.ConscBits;
-        }
-
-        private struct CachedPawnWeapon
-        {
-            public int Tick;
-            public WeaponFingerprint Fingerprint;
-            public WeaponSummary Weapon;
-            public CePenetration CePenetration;
-            public CellShots.ShooterProfile ShotProfile;
-        }
-
-        private struct CachedPawnArmor
-        {
-            public int Tick;
-            public int ApparelHash;
-            public int NonInjuryHediffHash;
-            public ArmorRatings Armor;
-            public CeArmorProfile CeArmor;
-        }
-
-        private struct ReadyAbilitiesKey : IEquatable<ReadyAbilitiesKey>
-        {
-            public bool Downed;
-            public bool InMentalState;
-            public int CarriedCombatDrugs;
-            public int InventoryCount;
-            public int JobHash;
-            public int AbilityState;
-            public int PsyHash;
-            public int CeHash;
-
-            public bool Equals(ReadyAbilitiesKey o) =>
-                Downed == o.Downed
-                && InMentalState == o.InMentalState
-                && CarriedCombatDrugs == o.CarriedCombatDrugs
-                && InventoryCount == o.InventoryCount
-                && JobHash == o.JobHash
-                && AbilityState == o.AbilityState
-                && PsyHash == o.PsyHash
-                && CeHash == o.CeHash;
-        }
-
-        private struct CachedReadyAbilities
-        {
-            public int Tick;
-            public ReadyAbilitiesKey Key;
-            public int Count;
-        }
-
-        private struct CachedPawnBody
-        {
-            public int Tick;
-            public int ApparelHash;
-            public int NonInjuryHediffHash;
-            public bool Downed;
-            public CompShield Shield;
-            public float ShieldMaxEnergy;
-            public bool HasPackOwner;
-            public float PsychicSensitivity;
-            public int PsylinkLevel;
-            public bool CanPainShock;
-            public float HealthScale;
-            public float PainFactorProduct;
-            public float PainShockThreshold;
         }
     }
 

@@ -21,7 +21,7 @@ namespace SmarterCombatAI.Observation.Families
                 DrugBuffTicks = snap.DrugBuffTicks,
                 Berserk = snap.Berserk,
                 InSmoke = snap.InSmoke,
-                ReadyAbilities = builder.PawnCache.GetReadyAbilities(ref snap, other, builder),
+                ReadyAbilities = builder.PawnCache.Stats.GetReadyAbilities(ref snap, other, builder),
                 ShotsToDownThem = PawnReader.ShotsToDown(builder.MyWeapon, in snap.DownStats, snap.Armor),
                 ShotsToDownMe = PawnReader.ShotsToDown(snap.Weapon, builder.MyDownStats, builder.MyArmor),
                 BuffTicks = snap.BuffTicks,
@@ -343,7 +343,7 @@ namespace SmarterCombatAI.Observation.Families
                     ref selfSnap.ShotProfile, builder.MyWeapon, useWeaponAcc);
                 if (!wasInit && selfSnap.ShotProfile.Initialized)
                 {
-                    builder.PawnCache.StoreShotProfile(pawn, in selfSnap.ShotProfile);
+                    builder.PawnCache.Stats.StoreShotProfile(pawn, in selfSnap.ShotProfile);
                 }
             }
 
@@ -355,7 +355,7 @@ namespace SmarterCombatAI.Observation.Families
                     ref snap.ShotProfile, theirWeapon, useWeaponAcc);
                 if (!wasInit && snap.ShotProfile.Initialized)
                 {
-                    builder.PawnCache.StoreShotProfile(enemy, in snap.ShotProfile);
+                    builder.PawnCache.Stats.StoreShotProfile(enemy, in snap.ShotProfile);
                 }
             }
 

@@ -5,7 +5,6 @@ using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
-using SmarterCombatAI.Replay;
 using Verse;
 using Verse.AI;
 
@@ -37,9 +36,6 @@ namespace SmarterCombatAI.Observation
         private static readonly List<Apparel> ToStand = new List<Apparel>(8);
 
         private static readonly Dictionary<ThingDef, ApparelDefInfo> ApparelDefCache = new Dictionary<ThingDef, ApparelDefInfo>(64);
-        private static readonly Dictionary<int, CachedEquipDelay> EquipDelayCache = new Dictionary<int, CachedEquipDelay>(256);
-        private const int EquipDelayCacheTtlTicks = 120;
-        private const int EquipDelayCacheMaxEntries = 2048;
 
         private struct ApparelDefInfo
         {
@@ -47,15 +43,6 @@ namespace SmarterCombatAI.Observation
             public bool IsPack;
             public float VacuumOffset;
         }
-
-        private struct CachedEquipDelay
-        {
-            public int Tick;
-            public int HitPoints;
-            public int Ticks;
-        }
-
-        internal static void ClearCache() => EquipDelayCache.Clear();
 
         public static void Append(Pawn pawn, List<BrainUsable> output)
         {
@@ -345,11 +332,8 @@ namespace SmarterCombatAI.Observation
         /// (replacing what it cannot be worn with), else the swap at a stocked stand there. Absent
         /// otherwise. <paramref name="before"/> holds the pawn's current armor.
         /// </summary>
-        public static GearValues Describe(Pawn pawn, IntVec3 cell, bool combatExtended, in ArmorRatings before) =>
-            Describe(pawn, cell, combatExtended, in before, hasNatural: false, default);
-
         internal static GearValues Describe(Pawn pawn, IntVec3 cell, bool combatExtended, in ArmorRatings before,
-            bool hasNatural, in PawnReader.PawnNaturalArmor natural)
+            in PawnArmor.Layer natural)
         {
             var values = default(GearValues);
             Map map = pawn.Map;
@@ -408,7 +392,7 @@ namespace SmarterCombatAI.Observation
 
             ArmorRatings then = combatExtended
                 ? CeDetector.Api.ReadArmor(pawn, After, PreviewArmor)
-                : (hasNatural ? PawnReader.Armor(pawn, After, in natural) : PawnReader.Armor(pawn, After));
+                : PawnArmor.Calculate(pawn, After, in natural);
             values.SetArmorDeltas(then.Sharp - before.Sharp, then.Blunt - before.Blunt, then.Heat - before.Heat, combatExtended);
             values.GivesShieldBelt = GivesShield(After) && !GivesShield(worn);
             values.GivesUtilityPack = GivesPack(After) && !GivesPack(worn);
@@ -496,32 +480,9 @@ namespace SmarterCombatAI.Observation
             apparel.PawnCanWear(pawn) && ApparelUtility.HasPartsToWear(pawn, apparel.def)
             && (!CompBiocodable.IsBiocoded(apparel) || CompBiocodable.IsBiocodedFor(apparel, pawn));
 
-        private static int EquipDelayTicks(Thing apparel)
-        {
-            if (LiveCombatReplay.Enabled)
-            {
-                return (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * GenTicks.TicksPerRealSecond);
-            }
-
-            int tick = Find.TickManager?.TicksGame ?? 0;
-            int id = apparel.thingIDNumber;
-            int hp = apparel.HitPoints;
-            if (EquipDelayCache.TryGetValue(id, out CachedEquipDelay cached)
-                && cached.HitPoints == hp
-                && tick >= cached.Tick && tick - cached.Tick < EquipDelayCacheTtlTicks)
-            {
-                return cached.Ticks;
-            }
-
-            if (EquipDelayCache.Count > EquipDelayCacheMaxEntries)
-            {
-                EquipDelayCache.Clear();
-            }
-
-            int ticks = (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * GenTicks.TicksPerRealSecond);
-            EquipDelayCache[id] = new CachedEquipDelay { Tick = tick, HitPoints = hp, Ticks = ticks };
-            return ticks;
-        }
+        // JobDriver_Wear truncates each delay separately. RimWorld caches immutable stats per item.
+        private static int EquipDelayTicks(Thing apparel) =>
+            (int)(apparel.GetStatValue(StatDefOf.EquipDelay) * GenTicks.TicksPerRealSecond);
 
         private static ApparelDefInfo GetApparelDefInfo(ThingDef def)
         {

@@ -1,10 +1,8 @@
-using System.Linq;
-using SmarterCombatAI.Control;
-using SmarterCombatAI.Brain.Observation;
-using SmarterCombatAI.Replay;
 using System.Collections.Generic;
 using HarmonyLib;
 using RimWorld;
+using SmarterCombatAI.Brain.Observation;
+using SmarterCombatAI.Control;
 using UnityEngine;
 using Verse;
 using Verse.AI;
@@ -73,29 +71,6 @@ namespace SmarterCombatAI.Observation
         public DamageDef HitDamageDef;
     }
 
-    /// <summary>A pawn's overall armor per category (ITab_Pawn_Gear.TryDrawOverallArmor).</summary>
-    public struct ArmorRatings
-    {
-        public float Sharp;
-        public float Blunt;
-        public float Heat;
-
-        public float Of(StatDef stat)
-        {
-            if (stat == StatDefOf.ArmorRating_Sharp)
-            {
-                return Sharp;
-            }
-
-            if (stat == StatDefOf.ArmorRating_Blunt)
-            {
-                return Blunt;
-            }
-
-            return stat == StatDefOf.ArmorRating_Heat ? Heat : 0f;
-        }
-    }
-
     /// <summary>A pawn's psychic state as schema v2 shows it (rwsim env detail::Psychic).</summary>
     public struct PsychicState
     {
@@ -127,59 +102,13 @@ namespace SmarterCombatAI.Observation
         private const int SeverityUpdateInterval = 200;
 
         private static StatDef meleeArmorPenetration;
-        private static readonly Dictionary<ApparelCoverageKey, int[]> ApparelCoverageCache = new Dictionary<ApparelCoverageKey, int[]>();
         private static readonly Dictionary<ThingDef, bool> CombatDrugDefCache = new Dictionary<ThingDef, bool>();
         private static readonly Dictionary<HediffDef, bool> HediffDisappearsDefCache = new Dictionary<HediffDef, bool>();
-        private static readonly Dictionary<int, CachedApparelArmor> ApparelArmorCache = new Dictionary<int, CachedApparelArmor>(256);
-        private const int ApparelArmorCacheTtlTicks = 120;
-        private const int ApparelArmorCacheMaxEntries = 2048;
         private static ThingDef ceBlackSmokeDef;
         private static bool ceBlackSmokeDefResolved;
 
-        internal struct PawnNaturalArmor
-        {
-            public float OneMinusSharp;
-            public float OneMinusBlunt;
-            public float OneMinusHeat;
-        }
-
-        private struct CachedApparelArmor
-        {
-            public int Tick;
-            public int HitPoints;
-            public float OneMinusSharp;
-            public float OneMinusBlunt;
-            public float OneMinusHeat;
-        }
-
-        internal static void ClearApparelStatCache() => ApparelArmorCache.Clear();
-
         private static readonly AccessTools.FieldRef<Verb, int> BurstShotsLeftRef = AccessTools.FieldRefAccess<Verb, int>("burstShotsLeft");
         private static readonly AccessTools.FieldRef<CompShield, int> TicksToResetRef = AccessTools.FieldRefAccess<CompShield, int>("ticksToReset");
-
-        private readonly struct ApparelCoverageKey : System.IEquatable<ApparelCoverageKey>
-        {
-            public readonly BodyDef Body;
-            public readonly ThingDef Apparel;
-
-            public ApparelCoverageKey(BodyDef body, ThingDef apparel)
-            {
-                Body = body;
-                Apparel = apparel;
-            }
-
-            public bool Equals(ApparelCoverageKey other) => Body == other.Body && Apparel == other.Apparel;
-
-            public override bool Equals(object obj) => obj is ApparelCoverageKey other && Equals(other);
-
-            public override int GetHashCode()
-            {
-                unchecked
-                {
-                    return ((Body?.GetHashCode() ?? 0) * 397) ^ (Apparel?.GetHashCode() ?? 0);
-                }
-            }
-        }
 
         internal static bool IsCombatEnhancingDrugDef(ThingDef def)
         {
@@ -197,39 +126,6 @@ namespace SmarterCombatAI.Observation
             bool result = drug != null && drug.isCombatEnhancingDrug;
             CombatDrugDefCache[def] = result;
             return result;
-        }
-
-        private static int[] CoveredPartIndices(BodyDef body, ThingDef apparelDef)
-        {
-            var key = new ApparelCoverageKey(body, apparelDef);
-            if (ApparelCoverageCache.TryGetValue(key, out int[] cached))
-            {
-                return cached;
-            }
-
-            List<BodyPartRecord> parts = body.AllParts;
-            ApparelProperties props = apparelDef.apparel;
-            int count = 0;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                if (props.CoversBodyPart(parts[i]))
-                {
-                    count++;
-                }
-            }
-
-            int[] indices = count == 0 ? System.Array.Empty<int>() : new int[count];
-            int write = 0;
-            for (int i = 0; i < parts.Count && write < count; i++)
-            {
-                if (props.CoversBodyPart(parts[i]))
-                {
-                    indices[write++] = i;
-                }
-            }
-
-            ApparelCoverageCache[key] = indices;
-            return indices;
         }
 
         /// <summary>The MeleeArmorPenetration stat (StatWorker_MeleeArmorPenetration), which StatDefOf lacks.</summary>
@@ -355,196 +251,15 @@ namespace SmarterCombatAI.Observation
         public static int ShieldResetTicks(CompShield shield) => shield == null ? 0 : Mathf.Max(TicksToResetRef(shield), 0);
 
         /// <summary>Reads a pawn's natural (unarmored) armor factors once for repeated gear evaluations.</summary>
-        internal static PawnNaturalArmor ReadNaturalArmor(Pawn pawn) => new PawnNaturalArmor
-        {
-            OneMinusSharp = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f),
-            OneMinusBlunt = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f),
-            OneMinusHeat = 1f - Mathf.Clamp01(pawn.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f),
-        };
-
-        /// <summary>The overall armor of ITab_Pawn_Gear.TryDrawOverallArmor for the three armor stats.</summary>
         public static ArmorRatings Armor(Pawn pawn) => Armor(pawn, pawn.apparel?.WornApparel);
 
-        /// <summary>The overall armor for all three stats in a single pass over <paramref name="worn"/>.</summary>
         public static ArmorRatings Armor(Pawn pawn, IReadOnlyList<Apparel> worn) =>
-            Armor(pawn, worn, ReadNaturalArmor(pawn));
+            PawnArmor.Calculate(pawn, worn, PawnArmor.Natural(pawn));
 
-        /// <summary>The overall armor using pre-read natural pawn armor and cached per-apparel armor ratings.</summary>
-        internal static ArmorRatings Armor(Pawn pawn, IReadOnlyList<Apparel> worn, in PawnNaturalArmor natural)
-        {
-            BodyDef body = pawn.RaceProps.body;
-            List<BodyPartRecord> parts = body.AllParts;
-            int partCount = parts.Count;
-
-            float oneMinusNatSharp = natural.OneMinusSharp;
-            float oneMinusNatBlunt = natural.OneMinusBlunt;
-            float oneMinusNatHeat = natural.OneMinusHeat;
-
-            if (worn == null || worn.Count == 0)
-            {
-                float s = 0f, b = 0f, h = 0f;
-                float coverSharp = 1f - oneMinusNatSharp;
-                float coverBlunt = 1f - oneMinusNatBlunt;
-                float coverHeat = 1f - oneMinusNatHeat;
-                for (int i = 0; i < partCount; i++)
-                {
-                    float cov = parts[i].coverageAbs;
-                    s += cov * coverSharp;
-                    b += cov * coverBlunt;
-                    h += cov * coverHeat;
-                }
-
-                return new ArmorRatings
-                {
-                    Sharp = Mathf.Clamp(s * 2f, 0f, 2f),
-                    Blunt = Mathf.Clamp(b * 2f, 0f, 2f),
-                    Heat = Mathf.Clamp(h * 2f, 0f, 2f),
-                };
-            }
-
-            System.Span<float> unbSharp = partCount <= 128 ? stackalloc float[partCount] : new float[partCount];
-            System.Span<float> unbBlunt = partCount <= 128 ? stackalloc float[partCount] : new float[partCount];
-            System.Span<float> unbHeat = partCount <= 128 ? stackalloc float[partCount] : new float[partCount];
-            for (int i = 0; i < partCount; i++)
-            {
-                unbSharp[i] = oneMinusNatSharp;
-                unbBlunt[i] = oneMinusNatBlunt;
-                unbHeat[i] = oneMinusNatHeat;
-            }
-
-            bool useCache = !LiveCombatReplay.Enabled;
-            int tick = useCache ? (Find.TickManager?.TicksGame ?? 0) : 0;
-            if (useCache && ApparelArmorCache.Count > ApparelArmorCacheMaxEntries)
-            {
-                ApparelArmorCache.Clear();
-            }
-
-            for (int j = 0; j < worn.Count; j++)
-            {
-                Apparel item = worn[j];
-                int[] covered = CoveredPartIndices(body, item.def);
-                if (covered.Length == 0)
-                {
-                    continue;
-                }
-
-                float fSharp, fBlunt, fHeat;
-                int id = item.thingIDNumber;
-                int hp = item.HitPoints;
-                if (useCache && ApparelArmorCache.TryGetValue(id, out CachedApparelArmor cached)
-                    && cached.HitPoints == hp
-                    && tick >= cached.Tick && tick - cached.Tick < ApparelArmorCacheTtlTicks)
-                {
-                    fSharp = cached.OneMinusSharp;
-                    fBlunt = cached.OneMinusBlunt;
-                    fHeat = cached.OneMinusHeat;
-                }
-                else
-                {
-                    fSharp = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Sharp) / 2f);
-                    fBlunt = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Blunt) / 2f);
-                    fHeat = 1f - Mathf.Clamp01(item.GetStatValue(StatDefOf.ArmorRating_Heat) / 2f);
-                    if (useCache)
-                    {
-                        ApparelArmorCache[id] = new CachedApparelArmor
-                        {
-                            Tick = tick,
-                            HitPoints = hp,
-                            OneMinusSharp = fSharp,
-                            OneMinusBlunt = fBlunt,
-                            OneMinusHeat = fHeat,
-                        };
-                    }
-                }
-
-                for (int k = 0; k < covered.Length; k++)
-                {
-                    int idx = covered[k];
-                    unbSharp[idx] *= fSharp;
-                    unbBlunt[idx] *= fBlunt;
-                    unbHeat[idx] *= fHeat;
-                }
-            }
-
-            float totalSharp = 0f;
-            float totalBlunt = 0f;
-            float totalHeat = 0f;
-            for (int i = 0; i < partCount; i++)
-            {
-                float cov = parts[i].coverageAbs;
-                totalSharp += cov * (1f - unbSharp[i]);
-                totalBlunt += cov * (1f - unbBlunt[i]);
-                totalHeat += cov * (1f - unbHeat[i]);
-            }
-
-            return new ArmorRatings
-            {
-                Sharp = Mathf.Clamp(totalSharp * 2f, 0f, 2f),
-                Blunt = Mathf.Clamp(totalBlunt * 2f, 0f, 2f),
-                Heat = Mathf.Clamp(totalHeat * 2f, 0f, 2f),
-            };
-        }
-
-        /// <summary>
-        /// ITab_Pawn_Gear.TryDrawOverallArmor: over every body part, the chance a layer (the pawn's own
-        /// rating, then each apparel covering the part) stops a hit, each rating halved and clamped to
-        /// [0, 1], weighted by the part's absolute coverage, doubled and clamped to [0, 2].
-        /// </summary>
         public static float OverallArmor(Pawn pawn, StatDef stat) => OverallArmor(pawn, stat, pawn.apparel?.WornApparel);
 
-        /// <summary>
-        /// <see cref="OverallArmor(Pawn, StatDef)"/> with <paramref name="worn"/> in place of the pawn's
-        /// apparel (rwsim overall_armor over a worn list): the armor a wear or a swap would leave.
-        /// </summary>
-        public static float OverallArmor(Pawn pawn, StatDef stat, IReadOnlyList<Apparel> worn)
-        {
-            BodyDef body = pawn.RaceProps.body;
-            List<BodyPartRecord> parts = body.AllParts;
-            int partCount = parts.Count;
-            float oneMinusNat = 1f - Mathf.Clamp01(pawn.GetStatValue(stat) / 2f);
-
-            if (worn == null || worn.Count == 0)
-            {
-                float emptyTotal = 0f;
-                float cover = 1f - oneMinusNat;
-                for (int i = 0; i < partCount; i++)
-                {
-                    emptyTotal += parts[i].coverageAbs * cover;
-                }
-
-                return Mathf.Clamp(emptyTotal * 2f, 0f, 2f);
-            }
-
-            System.Span<float> unblocked = partCount <= 128 ? stackalloc float[partCount] : new float[partCount];
-            for (int i = 0; i < partCount; i++)
-            {
-                unblocked[i] = oneMinusNat;
-            }
-
-            for (int j = 0; j < worn.Count; j++)
-            {
-                Apparel item = worn[j];
-                int[] covered = CoveredPartIndices(body, item.def);
-                if (covered.Length == 0)
-                {
-                    continue;
-                }
-
-                float factor = 1f - Mathf.Clamp01(item.GetStatValue(stat) / 2f);
-                for (int k = 0; k < covered.Length; k++)
-                {
-                    unblocked[covered[k]] *= factor;
-                }
-            }
-
-            float total = 0f;
-            for (int i = 0; i < partCount; i++)
-            {
-                total += parts[i].coverageAbs * (1f - unblocked[i]);
-            }
-
-            return Mathf.Clamp(total * 2f, 0f, 2f);
-        }
+        public static float OverallArmor(Pawn pawn, StatDef stat, IReadOnlyList<Apparel> worn) =>
+            PawnArmor.SingleStat(pawn, stat, worn);
 
         /// <summary>rwsim detail::weapon_summary for the vanilla ruleset.</summary>
         public static WeaponSummary Weapon(Pawn pawn)
@@ -691,7 +406,14 @@ namespace SmarterCombatAI.Observation
         /// <summary>The verb's warmup if a use started now: warmupTime times AimingDelayFactor, in ticks.</summary>
         public static int WarmupTicks(Verb verb, Pawn pawn)
         {
-            return (verb.WarmupTime * pawn.GetStatValue(StatDefOf.AimingDelayFactor)).SecondsToTicks();
+            float seconds = verb.WarmupTime;
+            if (seconds <= 0f)
+                return 0;
+
+            StatDef delay = StatDefOf.AimingDelayFactor;
+            if (!delay.Worker.IsDisabledFor(pawn))
+                seconds *= pawn.GetStatValue(delay);
+            return seconds.SecondsToTicks();
         }
 
         /// <summary>The pawn's flight: MentalState_PanicFlee, or a Flee or FleeAndCower job.</summary>

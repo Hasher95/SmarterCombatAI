@@ -44,6 +44,9 @@ namespace SmarterCombatAI.Brain.Control
         /// <summary>Wake-up radius around the anchor for <see cref="LocalEngagementMode.SquadLocal"/>.</summary>
         public float EngageRadius;
 
+        /// <summary>During siege or staging, no enemy in the engagement area is visible to this pawn.</summary>
+        public bool ProximityBlocked;
+
         /// <summary>True when any active hostile aims at, attacks, or moves to attack any living pawn in this Lord.</summary>
         public bool SquadTargeted;
 
@@ -116,8 +119,8 @@ namespace SmarterCombatAI.Brain.Control
 
         private static CombatReason EvaluateSquadLocal(LocalEngagementSignals signals, int engagementMemoryTicks)
         {
-            if (signals.NearestThreatToAnchor <= signals.EngageRadius
-                || signals.NearestThreatToPawn <= PawnLocalEngagementCells)
+            if (!signals.ProximityBlocked && (signals.NearestThreatToAnchor <= signals.EngageRadius
+                || signals.NearestThreatToPawn <= PawnLocalEngagementCells))
             {
                 return CombatReason.ThreatOnMap;
             }
@@ -144,8 +147,8 @@ namespace SmarterCombatAI.Brain.Control
 
         private static CombatReason EvaluateCloseDefense(LocalEngagementSignals signals, int engagementMemoryTicks)
         {
-            if (signals.NearestThreatToAnchor <= SiegeBuilderCloseRadiusCells
-                || signals.NearestThreatToPawn <= SiegeBuilderCloseRadiusCells)
+            if (!signals.ProximityBlocked && (signals.NearestThreatToAnchor <= SiegeBuilderCloseRadiusCells
+                || signals.NearestThreatToPawn <= SiegeBuilderCloseRadiusCells))
             {
                 return CombatReason.ThreatOnMap;
             }

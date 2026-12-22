@@ -31,6 +31,8 @@ namespace SmarterCombatAI.Brain.Control
 
         /// <summary>Ticks since the pawn last attacked (Pawn_MindState.lastAttackTargetTick).</summary>
         public int TicksSinceAttacked;
+
+        public bool AttackedPeacefulPrey;
     }
 
     /// <summary>
@@ -38,7 +40,7 @@ namespace SmarterCombatAI.Brain.Control
     /// pawn only when its seat's gate holds and one of these does:
     ///   - any hostile, non-downed active threat is on the map (at any distance);
     ///   - a hostile active threat targets the pawn;
-    ///   - violence harmed the pawn, or the pawn attacked, within the engagement memory (ticks).
+    ///   - the pawn was harmed or attacked something other than peaceful prey within the engagement memory.
     /// Leaving combat hands the pawn back to the vanilla AI.
     /// </summary>
     public static class InCombatRule
@@ -67,7 +69,8 @@ namespace SmarterCombatAI.Brain.Control
                 return CombatReason.RecentlyHarmed;
             }
 
-            if (signals.TicksSinceAttacked >= 0 && signals.TicksSinceAttacked <= engagementMemoryTicks)
+            if (!signals.AttackedPeacefulPrey && signals.TicksSinceAttacked >= 0
+                && signals.TicksSinceAttacked <= engagementMemoryTicks)
             {
                 return CombatReason.RecentlyAttacked;
             }

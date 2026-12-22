@@ -116,13 +116,7 @@ namespace SmarterCombatAI.Control
                 return CombatReason.ThreatOnMap;
             }
 
-            var signals = new CombatSignals
-            {
-                SeatGate = true,
-                NearestThreatDistance = float.PositiveInfinity,
-                TicksSinceHarmed = tick - pawn.mindState.lastHarmTick,
-                TicksSinceAttacked = tick - pawn.mindState.lastAttackTargetTick,
-            };
+            CombatSignals signals = CombatSense.PersonalSignals(pawn, true, tick, engagementMemory);
             return InCombatRule.Evaluate(signals, engagementMemory);
         }
 
@@ -199,6 +193,11 @@ namespace SmarterCombatAI.Control
             float nearestAnchorSq = float.PositiveInfinity;
             float nearestPawnSq = float.PositiveInfinity;
             bool pawnTargeted = false;
+            Lord lord = pawn.GetLord();
+            bool proximityBlocked = lord?.CurLordToil is LordToil_Siege or LordToil_Stage;
+            float pawnRadius = control.EngagementMode == LocalEngagementMode.CloseDefenseOnly
+                ? RaidControlRules.SiegeBuilderCloseRadiusCells
+                : RaidControlRules.PawnLocalEngagementCells;
 
             for (int i = 0; i < threats.Count; i++)
             {
@@ -215,19 +214,29 @@ namespace SmarterCombatAI.Control
                     nearestPawnSq = pawnSq;
                 }
 
+                // A hidden colonist behind a mountain shouldn't interrupt raid preparation.
+                // Keep the actual distances for direct targeting and recent damage.
+                if (proximityBlocked && (anchorSq <= control.LocalEngageRadius * control.LocalEngageRadius
+                    || pawnSq <= pawnRadius * pawnRadius)
+                    && GenSight.LineOfSight(pawnPos, threat.Position, map, skipFirstCell: true))
+                {
+                    proximityBlocked = false;
+                }
+
                 if (!pawnTargeted && CombatSense.Targets(threat, pawn))
                 {
                     pawnTargeted = true;
                 }
             }
 
-            LordEngagementSummary summary = GetLordEngagementSummary(pawn.GetLord(), threats, tick);
+            LordEngagementSummary summary = GetLordEngagementSummary(lord, threats, tick);
             var signals = new LocalEngagementSignals
             {
                 Mode = control.EngagementMode,
                 NearestThreatToAnchor = Mathf.Sqrt(nearestAnchorSq),
                 NearestThreatToPawn = Mathf.Sqrt(nearestPawnSq),
                 EngageRadius = control.LocalEngageRadius,
+                ProximityBlocked = proximityBlocked,
                 SquadTargeted = summary.AnyTargeted,
                 MinSquadTicksSinceHarmed = summary.MinTicksSinceHarmed,
                 MinSquadTicksSinceAttacked = summary.MinTicksSinceAttacked,

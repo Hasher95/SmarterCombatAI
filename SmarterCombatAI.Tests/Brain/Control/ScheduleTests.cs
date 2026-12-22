@@ -156,6 +156,28 @@ namespace SmarterCombatAI.Tests.Brain.Control
         }
 
         [Fact]
+        public void AShotAtPeacefulPreyDoesNotStartCombatOrHideDanger()
+        {
+            var signals = new CombatSignals
+            {
+                SeatGate = true,
+                NearestThreatDistance = float.PositiveInfinity,
+                TicksSinceHarmed = 601,
+                TicksSinceAttacked = 0,
+                AttackedPeacefulPrey = true,
+            };
+
+            Assert.Equal(CombatReason.None, InCombatRule.Evaluate(signals, 600));
+
+            signals.TicksSinceHarmed = 1;
+            Assert.Equal(CombatReason.RecentlyHarmed, InCombatRule.Evaluate(signals, 600));
+
+            signals.TicksSinceHarmed = 601;
+            signals.NearestThreatDistance = 12f;
+            Assert.Equal(CombatReason.ThreatOnMap, InCombatRule.Evaluate(signals, 600));
+        }
+
+        [Fact]
         public void TheBudgetMeterReportsMeansRatesAndTheWorstTick()
         {
             var meter = new BudgetMeter();

@@ -75,6 +75,30 @@ namespace SmarterCombatAI.Tests.Brain.Control
         }
 
         [Fact]
+        public void StagingSquadsIgnoreHiddenEnemiesUntilEngaged()
+        {
+            var signals = QuietSignals(LocalEngagementMode.SquadLocal);
+            signals.NearestThreatToAnchor = 28f;
+            signals.ProximityBlocked = true;
+            Assert.Equal(CombatReason.None, RaidControlRules.Evaluate(signals, Memory));
+
+            signals.SquadTargeted = true;
+            Assert.Equal(CombatReason.Targeted, RaidControlRules.Evaluate(signals, Memory));
+        }
+
+        [Fact]
+        public void SiegeBuildersKeepWorkingBehindCoverButRespondToDamage()
+        {
+            var signals = QuietSignals(LocalEngagementMode.CloseDefenseOnly);
+            signals.NearestThreatToPawn = 28f;
+            signals.ProximityBlocked = true;
+            Assert.Equal(CombatReason.None, RaidControlRules.Evaluate(signals, Memory));
+
+            signals.PawnTicksSinceHarmed = 1;
+            Assert.Equal(CombatReason.RecentlyHarmed, RaidControlRules.Evaluate(signals, Memory));
+        }
+
+        [Fact]
         public void CloseDefenseBuildersIgnoreDistantCounterBatteryShells()
         {
             LocalEngagementSignals distantShell = QuietSignals(LocalEngagementMode.CloseDefenseOnly);

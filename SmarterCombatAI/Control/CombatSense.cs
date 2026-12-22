@@ -10,6 +10,24 @@ namespace SmarterCombatAI.Control
     /// <summary>Reads what the in-combat rule and the debug rule need from the live game.</summary>
     public static class CombatSense
     {
+        internal static CombatSignals PersonalSignals(Pawn pawn, bool seatGate, int tick, int engagementMemoryTicks)
+        {
+            int sinceAttack = tick - pawn.mindState.lastAttackTargetTick;
+            // RimWorld remembers hunting shots even after the hunt ends or the prey dies.
+            bool peacefulPrey = sinceAttack <= engagementMemoryTicks && pawn.IsColonist
+                && pawn.mindState.lastAttackedTarget.Pawn is Pawn target
+                && target.AnimalOrWildMan() && !target.HostileTo(pawn);
+
+            return new CombatSignals
+            {
+                SeatGate = seatGate,
+                NearestThreatDistance = float.PositiveInfinity,
+                TicksSinceHarmed = tick - pawn.mindState.lastHarmTick,
+                TicksSinceAttacked = sinceAttack,
+                AttackedPeacefulPrey = peacefulPrey,
+            };
+        }
+
         /// <summary>
         /// The in-combat rule's signals for the pawn: the nearest hostile active threat that is not
         /// downed (GenHostility.IsActiveThreatTo over the map's AttackTargetsCache, which skips
@@ -19,13 +37,7 @@ namespace SmarterCombatAI.Control
         public static CombatSignals Gather(Pawn pawn, bool seatGate, int tick,
             int engagementMemoryTicks = InCombatRule.DefaultEngagementMemoryTicks)
         {
-            var signals = new CombatSignals
-            {
-                SeatGate = seatGate,
-                NearestThreatDistance = float.PositiveInfinity,
-                TicksSinceHarmed = tick - pawn.mindState.lastHarmTick,
-                TicksSinceAttacked = tick - pawn.mindState.lastAttackTargetTick,
-            };
+            CombatSignals signals = PersonalSignals(pawn, seatGate, tick, engagementMemoryTicks);
             Faction faction = pawn.Faction;
             Map map = pawn.Map;
             if (faction == null || map == null)

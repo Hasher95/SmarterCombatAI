@@ -9,6 +9,7 @@ using RimWorld;
 using SmarterCombatAI.Brain;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
+using SmarterCombatAI.Brain.Replay;
 using SmarterCombatAI.Control;
 using SmarterCombatAI.Settings;
 using SmarterCombatAI.Observation;
@@ -158,12 +159,13 @@ namespace SmarterCombatAI.Replay
             return result;
         }
 
-        internal static void RecordObservation(BrainPawnState state, DecisionContext context, ObservationFrame frame, PolicyAction action)
+        internal static ReplayObservation RecordObservation(BrainPawnState state, DecisionContext context,
+            ObservationFrame frame, PolicyAction? action = null)
         {
             Pawn pawn = state.Pawn;
             BrainSettings settings = SmarterCombatAIMod.Settings;
             if (settings?.ReplayObservationChecksums != true || !settings.RecordCombatReplays
-                || For(pawn) is not { } recording) return;
+                || For(pawn) is not { } recording) return null;
 
             try
             {
@@ -205,26 +207,15 @@ namespace SmarterCombatAI.Replay
                 checksum.AppendData(MemoryMarshal.AsBytes(buffers.Features.AsSpan()));
                 checksum.AppendData(buffers.TokenMask);
                 checksum.AppendData(buffers.ActionMask);
-                recording.Collect(new
+                var observed = new ReplayObservation
                 {
                     Tick = CommandTick,
-                    recording.Sequence,
+                    Sequence = recording.Sequence,
                     PawnId = pawn.thingIDNumber,
-                    Source = "brain",
-                    Kind = "observation",
-                    Phase = "decision",
-                    Timing = "after_pawns",
                     ObservationChecksum = Convert.ToHexStringLower(checksum.GetHashAndReset()),
                     FamilyChecksums = ComputeFamilyChecksums(frame.Schema, buffers),
                     SparseFeaturesB64 = EncodeSparseFeatures(buffers.Features),
                     RandomCandidates = randomCandidates,
-                    Action = new
-                    {
-                        Kind = ActionKinds.Name(action.Kind),
-                        action.Argument,
-                        action.Target,
-                        action.Destination,
-                    },
                     Tier = new
                     {
                         tier.Name,
@@ -263,11 +254,16 @@ namespace SmarterCombatAI.Replay
                         RaidColonyDamageProgress = colonyDamage,
                         Dials = settings.DialsFor(role),
                     },
-                });
+                };
+                if (action.HasValue)
+                    observed.Complete(action.Value);
+                recording.Collect(observed);
+                return observed;
             }
             catch (Exception error)
             {
                 LiveCombatReplay.CaptureFailed(pawn.MapHeld, error);
+                return null;
             }
         }
 
@@ -557,6 +553,7 @@ namespace SmarterCombatAI.Replay
         {
             private static void Prefix(TickManager __instance)
             {
+                HarmonyPatches.SetRecordingIntervals(LiveCombatReplay.Enabled);
                 LiveCombatReplay.BeforeTick(__instance.TicksGame);
                 if (LiveCombatReplay.Enabled)
                 {
@@ -575,6 +572,7 @@ namespace SmarterCombatAI.Replay
             }
         }
 
+        [HarmonyPatchCategory(HarmonyPatches.PawnIntervals)]
         [HarmonyPatch(typeof(Thing), nameof(Thing.DoTick))]
         private static class ObservePawnIntervals
         {

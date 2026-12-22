@@ -4,6 +4,7 @@ using SmarterCombatAI.Replay;
 using SmarterCombatAI.Brain;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Brain.Observation;
+using SmarterCombatAI.Brain.Replay;
 using SmarterCombatAI.Observation;
 using SmarterCombatAI.Interface;
 using SmarterCombatAI.Settings;
@@ -155,6 +156,7 @@ namespace SmarterCombatAI.Control
                 start = BudgetMeter.Now();
                 worker.Initialize(state, prep.Tier, tick, generation);
                 worker.Frame.CopyFrom(observation);
+                worker.Recording = ReplayHooks.RecordObservation(state, observations.Context, observation);
                 worker.Random.Reset((ulong)(uint)Gen.HashCombineInt(tick, state.Pawn.thingIDNumber));
                 meter.AddDecision();
                 worker.Queue();
@@ -252,6 +254,7 @@ namespace SmarterCombatAI.Control
             private readonly ActorInference actor;
             public readonly ObservationFrame Frame;
             public readonly SeededRandom Random = new SeededRandom(0);
+            public ReplayObservation Recording;
             private PolicyAction result;
 
             public AsyncWorkerSlot(ModelFolder model)
@@ -262,11 +265,20 @@ namespace SmarterCombatAI.Control
 
             protected override void Compute()
             {
-                FrameBuffers buffers = Frame.Buffers;
-                ActionSelection selection = Tier.Temperature > 1e-6f
-                    ? ActionSelection.Sample(Tier.Temperature, Random)
-                    : ActionSelection.Greedy;
-                result = actor.DecideForPlay(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection);
+                try
+                {
+                    FrameBuffers buffers = Frame.Buffers;
+                    ActionSelection selection = Tier.Temperature > 1e-6f
+                        ? ActionSelection.Sample(Tier.Temperature, Random)
+                        : ActionSelection.Greedy;
+                    result = actor.DecideForPlay(buffers.Features, buffers.TokenMask, buffers.ActionMask, selection);
+                    Recording?.Complete(result);
+                }
+                catch
+                {
+                    Recording?.Cancel();
+                    throw;
+                }
             }
 
             // Preserve the game's random stream when applying execution noise.
@@ -284,7 +296,13 @@ namespace SmarterCombatAI.Control
                 }
             }
 
-            protected override void ClearInputs() => Frame.ReleaseReferences();
+            protected override void ClearInputs()
+            {
+                // A failed queue submission never reached Compute.
+                Recording?.Cancel();
+                Recording = null;
+                Frame.ReleaseReferences();
+            }
         }
 
         public BrainDecision Decide(BrainPawnState state, DecideContext context)

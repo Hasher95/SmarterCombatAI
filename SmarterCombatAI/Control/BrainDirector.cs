@@ -570,7 +570,7 @@ namespace SmarterCombatAI.Control
             }
 
             bool useLocalGate = control.EngagementMode != LocalEngagementMode.None
-                && DemoMatch.Active == null && !LiveCombatReplay.Enabled;
+                && DemoMatch.Active == null;
             state.CombatReason = combat.Engagement(pawn, control, tick, settings, useLocalGate);
             if (state.CombatReason == CombatReason.None)
             {

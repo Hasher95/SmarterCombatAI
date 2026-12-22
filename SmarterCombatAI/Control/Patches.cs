@@ -14,10 +14,28 @@ namespace SmarterCombatAI.Control
     [StaticConstructorOnStartup]
     internal static class HarmonyPatches
     {
+        internal const string PawnIntervals = "smartercombatai.replay.intervals";
+        private static readonly Harmony Core = new Harmony("smartercombatai.core");
+        private static bool recordingIntervals;
+
         static HarmonyPatches()
         {
-            var harmony = new Harmony("smartercombatai.core");
-            harmony.PatchAll(typeof(HarmonyPatches).Assembly);
+            Core.PatchAllUncategorized(typeof(HarmonyPatches).Assembly);
+        }
+
+        // Thing.DoTick runs for every ticking thing. Leave it alone outside recording.
+        internal static void SetRecordingIntervals(bool enabled)
+        {
+            if (recordingIntervals == enabled)
+                return;
+
+            var assembly = typeof(HarmonyPatches).Assembly;
+            if (enabled)
+                Core.PatchCategory(assembly, PawnIntervals);
+            else
+                Core.UnpatchCategory(assembly, PawnIntervals);
+
+            recordingIntervals = enabled;
         }
     }
 

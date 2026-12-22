@@ -529,7 +529,7 @@ namespace SmarterCombatAI.Replay
                         Archive.Begin(initial);
                         await foreach (ReplayBatch batch in batches.Reader.ReadAllAsync().ConfigureAwait(false))
                         {
-                            Archive.Append(batch.Commands, batch.Observations);
+                            await Archive.AppendAsync(batch.Commands, batch.Observations).ConfigureAwait(false);
                         }
                         string path = Archive.Complete(outcome);
                         completedPath = path;

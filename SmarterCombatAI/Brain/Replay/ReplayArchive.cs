@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace SmarterCombatAI.Brain.Replay
 {
@@ -48,10 +49,14 @@ namespace SmarterCombatAI.Brain.Replay
             observations = new FileStream(observationsPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         }
 
-        public void Append(object[] commands, object[] snapshots)
+        public async ValueTask AppendAsync(object[] commands, object[] snapshots)
         {
             foreach (object command in commands)
             {
+                // Only the archive writer waits. Keep the original tick and order of the inputs.
+                if (command is ReplayObservation observation)
+                    await observation.Ready.ConfigureAwait(false);
+
                 if (hasCommands) stream.WriteByte((byte)',');
                 JsonSerializer.Serialize(stream, command, Json);
                 hasCommands = true;

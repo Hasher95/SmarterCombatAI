@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Demos;
-using SmarterCombatAI.Replay;
 using Verse;
 using Verse.AI;
 
@@ -111,7 +110,7 @@ namespace SmarterCombatAI.Control
         /// </summary>
         internal static bool ShouldYield(Pawn pawn)
         {
-            if (LiveCombatReplay.Enabled || DemoMatch.Active != null || pawn == null)
+            if (DemoMatch.Active != null || pawn == null)
             {
                 return false;
             }
@@ -137,7 +136,7 @@ namespace SmarterCombatAI.Control
             }
 
             Pawn pawn = state.Pawn;
-            if (LiveCombatReplay.Enabled || DemoMatch.Active != null || pawn == null || !pawn.Spawned || pawn.Dead)
+            if (DemoMatch.Active != null || pawn == null || !pawn.Spawned || pawn.Dead)
             {
                 if (state.ShelteredWorkActive)
                 {

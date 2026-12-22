@@ -48,21 +48,14 @@ namespace SmarterCombatAI.Control
         internal void Run(int tick, List<BrainPawnState> controlled)
         {
             ModelDecisionSource modelSource = Source as ModelDecisionSource;
-            if (modelSource != null)
-            {
-                modelSource.DrainCompleted(tick, generation, CanDecideNow, Apply);
-            }
+            modelSource?.DrainCompleted(tick, generation, CanDecideNow, Apply);
 
-            bool useAsync = modelSource != null && !LiveCombatReplay.Enabled;
             int tickBudget = DecisionRounds<BrainPawnState>.DecisionsPerTick;
 
             modelSource?.BeginTickBatch(tick);
             try
             {
-                if (useAsync)
-                {
-                    modelSource.DrainPrepared(tick, generation, CanDecideNow, Meter);
-                }
+                modelSource?.DrainPrepared(tick, generation, CanDecideNow, Meter);
 
                 rounds.BeginTick(tick, tickBudget);
                 foreach (BrainPawnState state in controlled)
@@ -103,7 +96,7 @@ namespace SmarterCombatAI.Control
                         context.Meter = Meter;
                         context.Random = VerseRandom.Instance;
 
-                        if (useAsync && CombatInspection.Watching(state.Pawn) == null)
+                        if (modelSource != null && CombatInspection.Watching(state.Pawn) == null)
                         {
                             // Leave the pawn due when all workers are busy.
                             if (!modelSource.TrySubmitPrepAsync(state, context, generation))

@@ -113,6 +113,8 @@ namespace SmarterCombatAI.Observation
         /// </summary>
         public List<IntVec3> Objectives { get; } = new List<IntVec3>(1);
 
+        internal List<Building> PathBlockers { get; } = new List<Building>(2);
+
         /// <summary>The travel flood's cost to the cell, -1 where unreached.</summary>
         public int TravelTicks(IntVec3 cell) => Travel.Cost(cell);
 
@@ -146,6 +148,7 @@ namespace SmarterCombatAI.Observation
             Melee = pawn.kindDef.canMeleeAttack ? VerbSlot.Of(FirstMeleeVerb(pawn)) : default(VerbSlot);
             Role = RoleOf(pawn, Fight);
             Objectives.Clear();
+            PathBlockers.Clear();
             if (Role != TeamRole.Skirmisher)
             {
                 Objectives.Add(Fight.ColonyCenter);

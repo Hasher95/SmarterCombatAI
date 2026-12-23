@@ -20,6 +20,9 @@ namespace SmarterCombatAI.Brain.Control
         /// </summary>
         public bool SeatGate;
 
+        /// <summary>Recent blows can keep an active fighter engaged, but a brawl cannot enlist an idle colonist.</summary>
+        public bool RequiresActiveThreat;
+
         /// <summary>Cells to the nearest hostile active threat that is not downed; infinity when none.</summary>
         public float NearestThreatDistance;
 
@@ -40,7 +43,7 @@ namespace SmarterCombatAI.Brain.Control
     /// pawn only when its seat's gate holds and one of these does:
     ///   - any hostile, non-downed active threat is on the map (at any distance);
     ///   - a hostile active threat targets the pawn;
-    ///   - the pawn was harmed or attacked something other than peaceful prey within the engagement memory.
+    ///   - the pawn can rely on recent combat and was harmed or attacked something other than peaceful prey.
     /// Leaving combat hands the pawn back to the vanilla AI.
     /// </summary>
     public static class InCombatRule
@@ -62,6 +65,11 @@ namespace SmarterCombatAI.Brain.Control
             if (signals.TargetedByThreat)
             {
                 return CombatReason.Targeted;
+            }
+
+            if (signals.RequiresActiveThreat)
+            {
+                return CombatReason.None;
             }
 
             if (signals.TicksSinceHarmed >= 0 && signals.TicksSinceHarmed <= engagementMemoryTicks)

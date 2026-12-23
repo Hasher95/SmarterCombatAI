@@ -7,6 +7,32 @@ namespace SmarterCombatAI.Tests.Brain.Control
     public class ScheduleTests
     {
         [Fact]
+        public void AColonistNeedsAnActualThreatToEnterCombatAfterABrawl()
+        {
+            var signals = new CombatSignals
+            {
+                SeatGate = true,
+                RequiresActiveThreat = true,
+                NearestThreatDistance = float.PositiveInfinity,
+                TicksSinceHarmed = 10,
+                TicksSinceAttacked = 11,
+            };
+
+            Assert.Equal(CombatReason.None, InCombatRule.Evaluate(signals, 600));
+
+            signals.NearestThreatDistance = 50;
+            Assert.Equal(CombatReason.ThreatOnMap, InCombatRule.Evaluate(signals, 600));
+
+            signals.NearestThreatDistance = float.PositiveInfinity;
+            signals.TargetedByThreat = true;
+            Assert.Equal(CombatReason.Targeted, InCombatRule.Evaluate(signals, 600));
+
+            signals.TargetedByThreat = false;
+            signals.RequiresActiveThreat = false;
+            Assert.Equal(CombatReason.RecentlyHarmed, InCombatRule.Evaluate(signals, 600));
+        }
+
+        [Fact]
         public void APawnThatNeverDecidedIsDueAtOnce()
         {
             var clock = new DecisionClock();

@@ -82,7 +82,6 @@ namespace SmarterCombatAI.Observation
 
         internal static void ClearStaticCache() => FlammabilityCache.Clear();
 
-        private readonly List<Building> blockers = new List<Building>(2);
         private readonly HashSet<Building> coverBuildings = new HashSet<Building>();
         private readonly HashSet<Building> consideredBuildings = new HashSet<Building>();
         private readonly PowerTargets powerTargets = new PowerTargets();
@@ -148,9 +147,21 @@ namespace SmarterCombatAI.Observation
 
         public int StructureRows => Structures.Count < MaxStructureRows ? Structures.Count : MaxStructureRows;
 
+        internal List<TurretArc> Turrets { get; } = new();
+
         public void Collect(DecisionContext context)
         {
             CollectStructures(context);
+            Turrets.Clear();
+            foreach (StructureInfo structure in Structures)
+            {
+                if (structure.Turret && structure.Relation != StructureRelation.Neutral
+                    && structure.Thing is Building_Turret gun && TurretArc.CanFire(gun))
+                {
+                    Turrets.Add(new TurretArc(gun, structure.Relation));
+                }
+            }
+
             CollectCells(context);
         }
 
@@ -202,6 +213,7 @@ namespace SmarterCombatAI.Observation
 
             FindPathBlockers(context);
             CollectCoverBuildings(context);
+            List<Building> blockers = context.PathBlockers;
             bool hasCover = coverBuildings.Count > 0;
             bool hasBlockers = blockers.Count > 0;
 
@@ -383,7 +395,7 @@ namespace SmarterCombatAI.Observation
 
             bool door = flags.Door && building is Building_Door;
             bool cover = hasCover && flags.PossibleCover && coverBuildings.Contains(building);
-            bool pathBlocker = hasBlockers && blockers.Contains(building);
+            bool pathBlocker = hasBlockers && context.PathBlockers.Contains(building);
             if (!flags.Turret && !door && !cover && !flags.PowerOrExplosive && !pathBlocker && !flags.HasPower)
             {
                 return;
@@ -516,6 +528,7 @@ namespace SmarterCombatAI.Observation
         // objective (the wall or door the game's sapper would breach), for a pawn that can act.
         private void FindPathBlockers(DecisionContext context)
         {
+            List<Building> blockers = context.PathBlockers;
             blockers.Clear();
             Pawn pawn = context.Pawn;
             Map map = context.Map;

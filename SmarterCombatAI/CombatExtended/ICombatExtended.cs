@@ -52,6 +52,7 @@ namespace SmarterCombatAI.CombatExtended
         Thing TurretGun(Building_Turret turret);
         bool? ProjectileOverhead(Building_Turret turret);
         bool TurretActive(Building_Turret turret);
+        bool TurretLoaded(Building_Turret turret);
         int WarmupLeft(Building_Turret turret);
         int CooldownLeft(Building_Turret turret);
         float? AmmoFraction(Building_Turret turret);

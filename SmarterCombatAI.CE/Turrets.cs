@@ -14,6 +14,9 @@ namespace SmarterCombatAI.CombatExtended
 
         public bool TurretActive(Building_Turret turret) => (turret as Building_TurretGunCE)?.Active ?? true;
 
+        public bool TurretLoaded(Building_Turret turret) =>
+            turret is not Building_TurretGunCE { isReloading: true } && TurretAmmo(turret)?.CanBeFiredNow != false;
+
         public int WarmupLeft(Building_Turret turret) => (turret as Building_TurretGunCE)?.burstWarmupTicksLeft ?? 0;
 
         public int CooldownLeft(Building_Turret turret) => (turret as Building_TurretGunCE)?.burstCooldownTicksLeft ?? 0;

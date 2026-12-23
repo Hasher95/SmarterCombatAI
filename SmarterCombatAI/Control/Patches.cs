@@ -39,6 +39,29 @@ namespace SmarterCombatAI.Control
         }
     }
 
+    // Jobs from a tagged subtree save the main tree's name. RimWorld's normal
+    // lookup only walks physical children, so it misses our tagged job giver.
+    [HarmonyPatch(typeof(ThinkTreeDef), nameof(ThinkTreeDef.TryGetThinkNodeWithSaveKey))]
+    internal static class Patch_CombatJobSource
+    {
+        private static void Postfix(ThinkTreeDef __instance, int key, ref ThinkNode outNode, ref bool __result)
+        {
+            if (__result || key == -1 || !ThinkNode_ConditionalBrainControlled.Supports(__instance))
+                return;
+
+            ThinkTreeDef combat = DefDatabase<ThinkTreeDef>.GetNamed("SCA_BrainControl");
+            foreach (ThinkNode node in combat.thinkRoot.ChildrenRecursive)
+            {
+                if (node is JobGiver_BrainIntent && node.UniqueSaveKey == key)
+                {
+                    outNode = node;
+                    __result = true;
+                    return;
+                }
+            }
+        }
+    }
+
     // Idle is a deliberate decision to hold fire. Leave ordinary waits alone.
     [HarmonyPatch(typeof(JobDriver_Wait), "CheckForAutoAttack")]
     internal static class Patch_JobDriverWait_CheckForAutoAttack

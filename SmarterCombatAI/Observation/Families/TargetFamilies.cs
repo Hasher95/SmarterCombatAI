@@ -1,6 +1,5 @@
 using SmarterCombatAI.Control;
 using SmarterCombatAI.CombatExtended;
-using HarmonyLib;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using Verse;
@@ -15,12 +14,6 @@ namespace SmarterCombatAI.Observation.Families
     /// </summary>
     internal sealed class StructureFamily
     {
-        private static readonly AccessTools.FieldRef<Building_TurretGun, int> WarmupLeft =
-            AccessTools.FieldRefAccess<Building_TurretGun, int>("burstWarmupTicksLeft");
-
-        private static readonly AccessTools.FieldRef<Building_TurretGun, int> CooldownLeft =
-            AccessTools.FieldRefAccess<Building_TurretGun, int>("burstCooldownTicksLeft");
-
         private readonly FieldSlot pos;
         private readonly FieldSlot relation;
         private readonly FieldSlot hpFraction;
@@ -135,13 +128,13 @@ namespace SmarterCombatAI.Observation.Families
                     w.Flag(freePassage, buildingDoor.FreePassage);
                 }
 
-                if (info.Turret && thing is Building_TurretGun gun && gun.AttackVerb != null)
+                if (info.Turret && thing is Building_Turret gun && gun.AttackVerb != null)
                 {
-                    w.Flag(turretActive, TurretCanFire(gun));
-                    w.Linear(turretRange, gun.AttackVerb.EffectiveRange);
-                    w.Ticks(turretWarmup, WarmupLeft(gun));
-                    w.Ticks(turretCooldown, CooldownLeft(gun));
-                    w.Flag(turretCanHitMe, pawn.Spawned && gun.AttackVerb.CanHitTargetFrom(gun.Position, pawn));
+                    w.Flag(turretActive, TurretArc.CanFire(gun));
+                    w.Linear(turretRange, MountOrders.TurretEffectiveRange(gun));
+                    w.Ticks(turretWarmup, MountOrders.TurretWarmupTicksLeft(gun));
+                    w.Ticks(turretCooldown, MountOrders.TurretCooldownTicksLeft(gun));
+                    w.Flag(turretCanHitMe, pawn.Spawned && TurretArc.CanHit(gun, pawn));
                 }
 
                 w.Flag(canShootNow, AttackMask.AllowsPrimary(builder.Frame, "structure", row));
@@ -155,14 +148,6 @@ namespace SmarterCombatAI.Observation.Families
                         && height < CeDetector.Api.StandingShotHeight(pawn));
                 }
             }
-        }
-
-        /// <summary>Building_TurretGun.Tick's gates: spawned, Active, not stunned, manned when it has a CompMannable.</summary>
-        public static bool TurretCanFire(Building_TurretGun gun)
-        {
-            CompMannable mannable = gun.GetComp<CompMannable>();
-            bool stunned = gun.GetComp<CompStunnable>()?.StunHandler?.Stunned ?? false;
-            return gun.Spawned && gun.Active && !stunned && (mannable == null || mannable.MannedNow);
         }
     }
 

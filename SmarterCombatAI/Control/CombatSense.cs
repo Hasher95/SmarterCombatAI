@@ -21,6 +21,7 @@ namespace SmarterCombatAI.Control
             return new CombatSignals
             {
                 SeatGate = seatGate,
+                RequiresActiveThreat = pawn.IsColonist && !BrainControl.IsControlled(pawn),
                 NearestThreatDistance = float.PositiveInfinity,
                 TicksSinceHarmed = tick - pawn.mindState.lastHarmTick,
                 TicksSinceAttacked = sinceAttack,

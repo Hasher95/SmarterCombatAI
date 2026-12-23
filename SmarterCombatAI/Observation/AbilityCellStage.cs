@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
-using SmarterCombatAI.Observation.Families;
 using UnityEngine;
 using Verse;
 using Verse.AI;
@@ -27,7 +26,7 @@ namespace SmarterCombatAI.Observation
         private readonly List<AbilityCellPick> picks = new List<AbilityCellPick>(32);
         private readonly List<Pawn> standing = new List<Pawn>();
         private readonly List<Pawn> threats = new List<Pawn>(CandidateGenerators.Threats);
-        private readonly List<TurretArc> turrets = new List<TurretArc>();
+        private List<TurretArc> turrets;
         private readonly List<IntVec3> centres = new List<IntVec3>();
         private readonly List<Scored> scored = new List<Scored>();
         private readonly List<Pawn> allies = new List<Pawn>();
@@ -96,33 +95,7 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            turrets.Clear();
-            foreach (StructureInfo structure in builder.Targets.Structures)
-            {
-                if (structure.Turret && structure.Relation != StructureRelation.Neutral && structure.Thing is Building_TurretGun turret
-                    && StructureFamily.TurretCanFire(turret))
-                {
-                    Verb verb = turret.AttackVerb;
-                    float range = combatExtended ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
-                    VerbProperties props = verb.verbProps;
-                    float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
-                    bool fastVanilla = !combatExtended && !props.IsMeleeAttack && range > ShootTuning.MeleeRange
-                        && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
-                    turrets.Add(new TurretArc
-                    {
-                        Turret = turret,
-                        Pos = turret.Position,
-                        Rect = turret.OccupiedRect(),
-                        Relation = structure.Relation,
-                        Verb = verb,
-                        Range = range,
-                        RangeSq = range * range,
-                        MinRangeSq = minRange * minRange,
-                        RequireLos = props.requireLineOfSight,
-                        FastVanilla = fastVanilla,
-                    });
-                }
-            }
+            turrets = builder.Targets.Turrets;
 
             if (needs.Wants(AbilityCellGenerator.Self))
             {
@@ -803,27 +776,7 @@ namespace SmarterCombatAI.Observation
             MapGeometryMirror mirror = sight.Mirror;
             foreach (TurretArc turret in turrets)
             {
-                bool inArc;
-                if (turret.FastVanilla && mirror != null)
-                {
-                    inArc = mirror.CanHitVanillaTurretCell(turret.Pos, in turret.Rect, turret.RangeSq,
-                        turret.MinRangeSq, turret.RequireLos, cell);
-                }
-                else
-                {
-                    int dx = cell.x - turret.Pos.x;
-                    int dz = cell.z - turret.Pos.z;
-                    if (dx * dx + dz * dz > turret.RangeSq)
-                    {
-                        continue;
-                    }
-
-                    inArc = combatExtended
-                        ? CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Pos, cell)
-                        : turret.Verb.CanHitTargetFrom(turret.Pos, cell);
-                }
-
-                if (!inArc)
+                if (!turret.Covers(cell, mirror))
                 {
                     continue;
                 }
@@ -840,20 +793,6 @@ namespace SmarterCombatAI.Observation
             }
 
             return v;
-        }
-
-        private struct TurretArc
-        {
-            public Building_TurretGun Turret;
-            public IntVec3 Pos;
-            public CellRect Rect;
-            public StructureRelation Relation;
-            public Verb Verb;
-            public float Range;
-            public float RangeSq;
-            public float MinRangeSq;
-            public bool RequireLos;
-            public bool FastVanilla;
         }
 
         // A proposal ranked by Primary, then Secondary, low first; Order (the proposal's place in its

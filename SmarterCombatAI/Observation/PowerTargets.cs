@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using RimWorld;
-using SmarterCombatAI.Observation.Families;
 using Verse;
 
 namespace SmarterCombatAI.Observation
@@ -69,8 +68,7 @@ namespace SmarterCombatAI.Observation
                 foreach (CompPowerTrader consumer in net.powerComps)
                 {
                     if (consumer.PowerOn && BasePowerConsumption(consumer.Props) > 0f
-                        && consumer.parent is Building_TurretGun turret && turret.AttackVerb != null
-                        && StructureFamily.TurretCanFire(turret)
+                        && consumer.parent is Building_Turret turret && TurretArc.CanFire(turret)
                         && Targets.RelationOf(context, turret) == StructureRelation.Hostile)
                     {
                         defenses++;

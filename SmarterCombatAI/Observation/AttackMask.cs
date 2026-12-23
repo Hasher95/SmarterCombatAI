@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RimWorld;
 using SmarterCombatAI.Brain;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
@@ -189,12 +190,8 @@ namespace SmarterCombatAI.Observation
                 || Allows(frame, family, row, "snapshot") || Allows(frame, family, row, "suppress_fire");
 
         /// <summary>
-        /// rwsim attack_legal: the env's target rules (a pawn that may act and is not stunned; a spawned
-        /// target other than itself that is a standing threat, or a destroyable structure that is not
-        /// friendly; a cell only for a verb that targets cells; for melee a thing inside the allowed
-        /// area), a pawn capable of violence (Pawn.TryStartAttack), then the verb's: melee needs a thing
-        /// the pawn can reach to touch (the travel flood touches it, else Reachability.CanReach); a ranged
-        /// verb Verb.Available and Verb.CanHitTargetFrom the pawn's cell. A busy stance masks nothing.
+        /// Recheck a target against the same protection and duty rules used by the attack mask.
+        /// Melee needs a path to touch the target. Ranged attacks need a valid shot from this cell.
         /// </summary>
         public static bool Legal(DecisionContext context, LocalTargetInfo target, VerbSlot slot, CeAimMode mode = CeAimMode.None)
         {
@@ -276,7 +273,7 @@ namespace SmarterCombatAI.Observation
                 else if (!thing.def.destroyable || !thing.def.useHitPoints
                     || (!melee && CoverUtility.ThingCovered(thing, context.Map))
                     || (thing is Building building && PowerTargets.IsUntargetableInfrastructure(building))
-                    || Targets.RelationOf(context, thing) == StructureRelation.Friendly)
+                    || !CanAttackStructure(context, thing))
                 {
                     return false;
                 }
@@ -287,6 +284,30 @@ namespace SmarterCombatAI.Observation
             }
 
             return !melee || !hasArea || target.Cell.InHorDistOf(areaCenter, areaRadius);
+        }
+
+        private static bool CanAttackStructure(DecisionContext context, Thing thing)
+        {
+            StructureRelation relation = Targets.RelationOf(context, thing);
+            if (relation != StructureRelation.Neutral)
+            {
+                return relation == StructureRelation.Hostile;
+            }
+
+            // Loose explosives have no faction, even on a shelf in the colony's storeroom.
+            if (thing.def.category == ThingCategory.Item)
+            {
+                Faction owner = context.Map.ParentFaction;
+                return owner != null && context.Pawn.HostileTo(owner);
+            }
+
+            // Ruin doors are visible to the model even when the route goes around them.
+            if (thing is Building edifice && (edifice is Building_Door || edifice.def.passability == Traversability.Impassable))
+            {
+                return context.PathBlockers.Contains(edifice);
+            }
+
+            return true;
         }
 
         // rwsim flood_touches: a cell the travel flood reached touches the thing (one of its cells or a

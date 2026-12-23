@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using RimWorld;
 using SmarterCombatAI.Brain.Observation;
 using SmarterCombatAI.Control;
-using SmarterCombatAI.Observation.Families;
 using UnityEngine;
 using Verse;
 
@@ -22,7 +21,6 @@ namespace SmarterCombatAI.Observation
         private readonly CandidateRanking ranking;
         private readonly Verb[] threatVerbs = new Verb[CandidateGenerators.Threats];
         private readonly HashSet<int> breachSeen = new();
-        private readonly List<TurretArc> turrets = new();
         private readonly List<Pawn> standing = new();
         private readonly List<ScoredPool>[] breachKinds = { new List<ScoredPool>(), new List<ScoredPool>(), new List<ScoredPool>() };
         private readonly List<CandidatePick> picks = new List<CandidatePick>(32);
@@ -64,7 +62,6 @@ namespace SmarterCombatAI.Observation
             meOneByOne = me.def.size.x == 1 && me.def.size.z == 1;
             ranged = ctx.Primary.Present ? ctx.Primary.Verb : null;
             inputs.Capture(ctx, builder, myWeapon);
-            CollectTurrets();
             CollectTargets();
 
             picks.Clear();
@@ -153,69 +150,6 @@ namespace SmarterCombatAI.Observation
             return best;
         }
 
-        private void CollectTurrets()
-        {
-            turrets.Clear();
-            bool ce = currentBuilder.UsesCombatExtended;
-            foreach (StructureInfo structure in targets.Structures)
-            {
-                if (!structure.Turret || structure.Relation == StructureRelation.Neutral || !(structure.Thing is Building_TurretGun turret)
-                    || !StructureFamily.TurretCanFire(turret))
-                {
-                    continue;
-                }
-
-                Verb verb = turret.AttackVerb;
-                float range = ce ? CeDetector.Api.EffectiveRange(verb) : verb.EffectiveRange;
-                float reachPlus2 = range + 2f;
-                VerbProperties props = verb.verbProps;
-                float minRange = props.EffectiveMinRange(allowAdjacentShot: true);
-                bool fastVanilla = !ce && !props.IsMeleeAttack && range > ShootTuning.MeleeRange
-                    && !props.mustCastOnOpenGround && !MapGeometryMirror.VerbOverridesCanHitTargetFrom(verb);
-                turrets.Add(new TurretArc
-                {
-                    Turret = turret,
-                    Pos = turret.Position,
-                    Rect = turret.OccupiedRect(),
-                    Relation = structure.Relation,
-                    Verb = verb,
-                    Range = range,
-                    RangeSq = range * range,
-                    MinRangeSq = minRange * minRange,
-                    ReachPlus2Sq = reachPlus2 * reachPlus2,
-                    RequireLos = props.requireLineOfSight,
-                    FastVanilla = fastVanilla,
-                });
-            }
-        }
-
-        // The turret's attack verb can hit the cell from the turret (Verb.CanHitTargetFrom).
-        private bool InArc(TurretArc turret, IntVec3 cell)
-        {
-            if (turret.FastVanilla)
-            {
-                MapGeometryMirror mirror = sight.Mirror;
-                if (mirror != null)
-                {
-                    return mirror.CanHitVanillaTurretCell(turret.Pos, in turret.Rect, turret.RangeSq,
-                        turret.MinRangeSq, turret.RequireLos, cell);
-                }
-            }
-
-            int dx = cell.x - turret.Pos.x;
-            int dz = cell.z - turret.Pos.z;
-            if (dx * dx + dz * dz > turret.RangeSq)
-            {
-                return false;
-            }
-
-            if (currentBuilder.UsesCombatExtended)
-            {
-                return CeDetector.Api.CanHitTargetFrom(turret.Verb, turret.Pos, cell);
-            }
-
-            return turret.Verb.CanHitTargetFrom(turret.Pos, cell);
-        }
         // The structure entry of an edifice, or false when it is no relevant structure.
         private bool TryGetStructure(Thing thing, out StructureInfo structure)
         {
@@ -297,6 +231,7 @@ namespace SmarterCombatAI.Observation
             }
 
             // 2. Breach kinds 1 & 2: hostile turret blind spots and friendly turret arcs.
+            List<TurretArc> turrets = targets.Turrets;
             if (turrets.Count > 0)
             {
                 for (int n = 0; n < nearPoolIndices.Count; n++)
@@ -320,7 +255,7 @@ namespace SmarterCombatAI.Observation
                         }
 
                         float distance = Mathf.Sqrt(distSq);
-                        bool inArc = distSq <= turret.RangeSq && InArc(turret, cell.Cell);
+                        bool inArc = distSq <= turret.RangeSq && turret.Covers(cell.Cell, sight.Mirror);
                         if (turret.Relation == StructureRelation.Hostile)
                         {
                             if (!inArc)
@@ -506,9 +441,9 @@ namespace SmarterCombatAI.Observation
                 }
             }
 
-            foreach (TurretArc turret in turrets)
+            foreach (TurretArc turret in targets.Turrets)
             {
-                if (!InArc(turret, cell))
+                if (!turret.Covers(cell, sight.Mirror))
                 {
                     continue;
                 }
@@ -600,21 +535,6 @@ namespace SmarterCombatAI.Observation
             // immediately after turrets or walls are spawned or destroyed).
             v.AvoidWeight = avoidGrid[map.cellIndices.CellToIndex(cell)];
             return v;
-        }
-
-        private struct TurretArc
-        {
-            public Building_TurretGun Turret;
-            public IntVec3 Pos;
-            public CellRect Rect;
-            public StructureRelation Relation;
-            public Verb Verb;
-            public float Range;
-            public float RangeSq;
-            public float MinRangeSq;
-            public float ReachPlus2Sq;
-            public bool RequireLos;
-            public bool FastVanilla;
         }
     }
 }

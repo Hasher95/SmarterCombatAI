@@ -75,6 +75,10 @@ namespace SmarterCombatAI.Control
         internal int ShelterIdleStartTick = -1;
         internal int ShelterCooldownUntilTick = -1;
 
+        /// <summary>Tracks Actual Sidearm Slot auto-swap state across intent refreshes.</summary>
+        internal bool SidearmAutoSwapped;
+        internal int SidearmLastThreatTick = -1;
+
         // Coverage: the tick of the last check (-1 before the first) and what it found outside it ("" when covered).
         internal int CoverageTick = -1;
         internal string CoverageGap = "";

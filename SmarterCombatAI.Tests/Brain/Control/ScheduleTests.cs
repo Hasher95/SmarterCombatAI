@@ -261,6 +261,64 @@ namespace SmarterCombatAI.Tests.Brain.Control
             Assert.Equal(CombatReason.None, InCombatRule.Evaluate(signals, noThreatMemory));
         }
 
+        [Fact]
+        public void SidearmSwapPolicyDrawsOnMeleeAndRestoresAfterDelay()
+        {
+            Assert.Equal(SidearmSwapAction.DrawMelee, SidearmSwapPolicy.Evaluate(
+                autoSwapped: false, primaryIsMelee: false, primaryIsRanged: true,
+                sidearmIsMelee: true, sidearmIsRanged: false,
+                closeMeleeThreat: true, hysteresisMeleeThreat: true,
+                tick: 100, lastThreatTick: -1, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: false, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: true, sidearmIsRanged: false,
+                closeMeleeThreat: true, hysteresisMeleeThreat: true,
+                tick: 100, lastThreatTick: -1, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: false, primaryIsMelee: false, primaryIsRanged: true,
+                sidearmIsMelee: false, sidearmIsRanged: false,
+                closeMeleeThreat: true, hysteresisMeleeThreat: true,
+                tick: 100, lastThreatTick: -1, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: true,
+                closeMeleeThreat: false, hysteresisMeleeThreat: true,
+                tick: 500, lastThreatTick: 100, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: true,
+                closeMeleeThreat: false, hysteresisMeleeThreat: false,
+                tick: 219, lastThreatTick: 100, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.RestoreRanged, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: true,
+                closeMeleeThreat: false, hysteresisMeleeThreat: false,
+                tick: 220, lastThreatTick: 100, swapBackDelayTicks: 120));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: true,
+                closeMeleeThreat: false, hysteresisMeleeThreat: false,
+                tick: 159, lastThreatTick: 100, swapBackDelayTicks: 0));
+
+            Assert.Equal(SidearmSwapAction.RestoreRanged, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: true,
+                closeMeleeThreat: false, hysteresisMeleeThreat: false,
+                tick: 160, lastThreatTick: 100, swapBackDelayTicks: 0));
+
+            Assert.Equal(SidearmSwapAction.None, SidearmSwapPolicy.Evaluate(
+                autoSwapped: true, primaryIsMelee: true, primaryIsRanged: false,
+                sidearmIsMelee: false, sidearmIsRanged: false,
+                closeMeleeThreat: false, hysteresisMeleeThreat: false,
+                tick: 500, lastThreatTick: 100, swapBackDelayTicks: 120));
+        }
+
         private static void AssertTier(TierSettings tier, int reaction, int enemies, int candidates, bool intents,
             bool plans, float noise, int minSwitch)
         {

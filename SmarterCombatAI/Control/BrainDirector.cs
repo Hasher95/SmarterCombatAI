@@ -696,6 +696,7 @@ namespace SmarterCombatAI.Control
             }
 
             ShelteredWork.Exit(state, interruptJob: false);
+            SidearmSlotCompat.TrySwapBackOnRelease(state);
             state.ClearIntent();
             state.Clock.DropEvents();
             BrainTrace.Simple(TraceKind.Release, pawn, reason ?? "");
@@ -790,6 +791,11 @@ namespace SmarterCombatAI.Control
                 if (Gen.IsHashIntervalTick(pawn, 60))
                 {
                     YayoCombatCompat.TryAutoReloadForControlled(pawn);
+                }
+
+                if (Gen.IsHashIntervalTick(pawn, 10))
+                {
+                    SidearmSlotCompat.TickForControlled(state, tick);
                 }
 
                 state.IntentJobId = Actuator.RunsIntentJob(pawn) ? pawn.CurJob.loadID : -1;

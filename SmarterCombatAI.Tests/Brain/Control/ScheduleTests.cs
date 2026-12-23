@@ -204,6 +204,14 @@ namespace SmarterCombatAI.Tests.Brain.Control
         }
 
         [Fact]
+        public void SwitchDisciplineNeverBlocksRecovery()
+        {
+            Assert.True(Discipline.ShouldRefuseSwitch(20, 100, 115, needsRecovery: false));
+            Assert.False(Discipline.ShouldRefuseSwitch(20, 100, 115, needsRecovery: true));
+            Assert.False(Discipline.ShouldRefuseSwitch(20, 100, 120, needsRecovery: false));
+        }
+
+        [Fact]
         public void TheBudgetMeterReportsMeansRatesAndTheWorstTick()
         {
             var meter = new BudgetMeter();
@@ -230,6 +238,27 @@ namespace SmarterCombatAI.Tests.Brain.Control
             Assert.Equal(10.0, report.WorstTickMs, 3);
             Assert.Equal(30, report.AllTimeWorstTick);
             Assert.Equal(6, report.Decisions);
+        }
+
+        [Fact]
+        public void FastReleaseCapsMemoryOnlyWhenEnabledAndNoThreatsRemain()
+        {
+            Assert.Equal(120, InCombatRule.EffectiveMemoryWhenNoThreats(600, true));
+            Assert.Equal(60, InCombatRule.EffectiveMemoryWhenNoThreats(60, true));
+            Assert.Equal(600, InCombatRule.EffectiveMemoryWhenNoThreats(600, false));
+
+            int noThreatMemory = InCombatRule.EffectiveMemoryWhenNoThreats(600, true);
+            var signals = new CombatSignals
+            {
+                SeatGate = true,
+                NearestThreatDistance = float.PositiveInfinity,
+                TicksSinceHarmed = 100,
+                TicksSinceAttacked = 99999,
+            };
+            Assert.Equal(CombatReason.RecentlyHarmed, InCombatRule.Evaluate(signals, noThreatMemory));
+
+            signals.TicksSinceHarmed = 121;
+            Assert.Equal(CombatReason.None, InCombatRule.Evaluate(signals, noThreatMemory));
         }
 
         private static void AssertTier(TierSettings tier, int reaction, int enemies, int candidates, bool intents,

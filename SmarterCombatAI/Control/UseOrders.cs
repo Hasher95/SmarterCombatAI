@@ -104,7 +104,15 @@ namespace SmarterCombatAI.Control
                 return ability.verb.TryStartCastOn(ability.verb.Caster) ? null : "the self cast did not start";
             }
 
-            return pawn.jobs.TryTakeOrderedJob(ability.GetJob(target, destination), JobTag.Misc) ? null : "the cast job was refused";
+            BrainDirector.PushBrainOrder();
+            try
+            {
+                return pawn.jobs.TryTakeOrderedJob(ability.GetJob(target, destination), JobTag.Misc) ? null : "the cast job was refused";
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
         }
 
         // Command_VerbTarget and Targeter.BeginTargeting: a verb that takes no target goes off at
@@ -141,7 +149,15 @@ namespace SmarterCombatAI.Control
 
         private static string OrderVerb(Pawn pawn, Verb verb, LocalTargetInfo target)
         {
-            verb.OrderForceTarget(target);
+            BrainDirector.PushBrainOrder();
+            try
+            {
+                verb.OrderForceTarget(target);
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
             if (pawn.CurJob?.verbToUse == verb)
             {
                 return null;
@@ -197,7 +213,15 @@ namespace SmarterCombatAI.Control
             Job job = JobMaker.MakeJob(JobDefOf.TendPatient, patient, medicine);
             job.count = 1;
             job.draftedTend = true;
-            return doctor.jobs.TryTakeOrderedJob(job, JobTag.Misc) ? null : "the tend was refused";
+            BrainDirector.PushBrainOrder();
+            try
+            {
+                return doctor.jobs.TryTakeOrderedJob(job, JobTag.Misc) ? null : "the tend was refused";
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
         }
 
         // FloatMenuOptionProvider_PutOutFireOnPawn: BeatFire on the fire attached to the teammate.
@@ -209,7 +233,15 @@ namespace SmarterCombatAI.Control
                 return "no fire burns on the target";
             }
 
-            return pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(JobDefOf.BeatFire, fire), JobTag.Misc) ? null : "the beat was refused";
+            BrainDirector.PushBrainOrder();
+            try
+            {
+                return pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(JobDefOf.BeatFire, fire), JobTag.Misc) ? null : "the beat was refused";
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
         }
 
         // FloatMenuOptionProvider_CarryPawn, then the drafted move to the cell shift-queued behind it
@@ -232,18 +264,26 @@ namespace SmarterCombatAI.Control
 
             Job carry = JobMaker.MakeJob(JobDefOf.CarryDownedPawnDrafted, takee);
             carry.count = 1;
-            if (!carrier.jobs.TryTakeOrderedJob(carry, JobTag.Misc))
+            BrainDirector.PushBrainOrder();
+            try
             {
-                return "the carry was refused";
-            }
+                if (!carrier.jobs.TryTakeOrderedJob(carry, JobTag.Misc))
+                {
+                    return "the carry was refused";
+                }
 
-            IntVec3 goal = RCellFinder.BestOrderedGotoDestNear(standable, carrier);
-            Job move = JobMaker.MakeJob(JobDefOf.Goto, goal);
-            carrier.jobs.TryTakeOrderedJob(move, JobTag.Misc, requestQueueing: true);
-            state.CarryTakee = takee;
-            state.CarryDestination = goal;
-            state.CarryMoveJobId = move.loadID;
-            return null;
+                IntVec3 goal = RCellFinder.BestOrderedGotoDestNear(standable, carrier);
+                Job move = JobMaker.MakeJob(JobDefOf.Goto, goal);
+                carrier.jobs.TryTakeOrderedJob(move, JobTag.Misc, requestQueueing: true);
+                state.CarryTakee = takee;
+                state.CarryDestination = goal;
+                state.CarryMoveJobId = move.loadID;
+                return null;
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
         }
 
         // The vanilla switch to a carried weapon: the gear tab's drop of it (InterfaceDrop: near the
@@ -279,7 +319,15 @@ namespace SmarterCombatAI.Control
         private static string Equip(Pawn pawn, Thing weapon)
         {
             weapon.SetForbidden(false, warnOnFail: false);
-            return pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(JobDefOf.Equip, weapon), JobTag.Misc) ? null : "the Equip order was refused";
+            BrainDirector.PushBrainOrder();
+            try
+            {
+                return pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(JobDefOf.Equip, weapon), JobTag.Misc) ? null : "the Equip order was refused";
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
+            }
         }
 
         private static string ManTurret(BrainPawnState state, LocalTargetInfo target)

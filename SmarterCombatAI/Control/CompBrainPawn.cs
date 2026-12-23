@@ -62,6 +62,9 @@ namespace SmarterCombatAI.Control
         /// <summary>The tick the director last saw the pawn on a map.</summary>
         internal int SeenTick = -1;
 
+        /// <summary>Rate-limits diagnostic logs for stuck/failed attacks when DebugOverlay is enabled.</summary>
+        internal int LastDiagTick = -1;
+
         // The active worker owns this request, from preparation through inference.
         internal DecisionWorker PendingDecision;
         internal bool InFlight => PendingDecision != null;
@@ -69,6 +72,8 @@ namespace SmarterCombatAI.Control
 
         /// <summary>RimWorld chooses indoor jobs while this colonist is safe.</summary>
         internal bool ShelteredWorkActive;
+        internal int ShelterIdleStartTick = -1;
+        internal int ShelterCooldownUntilTick = -1;
 
         // Coverage: the tick of the last check (-1 before the first) and what it found outside it ("" when covered).
         internal int CoverageTick = -1;
@@ -109,6 +114,8 @@ namespace SmarterCombatAI.Control
             MountReloading = false;
             MountThreatened = false;
             ShelteredWorkActive = false;
+            ShelterIdleStartTick = -1;
+            ShelterCooldownUntilTick = -1;
         }
     }
 

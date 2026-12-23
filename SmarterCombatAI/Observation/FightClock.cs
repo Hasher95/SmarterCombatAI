@@ -189,7 +189,37 @@ namespace SmarterCombatAI.Observation
 
             if (count == 0)
             {
-                return IntVec3.Invalid;
+                if (!owner.IsPlayer || !map.IsPlayerHome)
+                {
+                    return IntVec3.Invalid;
+                }
+
+                IReadOnlyList<Pawn> pawns = map.mapPawns.AllPawnsSpawned;
+                for (int pass = 0; pass < 2 && count == 0; pass++)
+                {
+                    for (int i = 0; i < pawns.Count; i++)
+                    {
+                        Pawn p = pawns[i];
+                        if (p.Dead || p.Faction != owner)
+                        {
+                            continue;
+                        }
+
+                        if (pass == 0 && (p.Downed || !p.RaceProps.Humanlike))
+                        {
+                            continue;
+                        }
+
+                        sumX += p.Position.x;
+                        sumZ += p.Position.z;
+                        count++;
+                    }
+                }
+
+                if (count == 0)
+                {
+                    return IntVec3.Invalid;
+                }
             }
 
             return new IntVec3(Mathf.RoundToInt((float)sumX / count), 0, Mathf.RoundToInt((float)sumZ / count));

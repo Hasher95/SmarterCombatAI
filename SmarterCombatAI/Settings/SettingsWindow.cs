@@ -154,6 +154,14 @@ namespace SmarterCombatAI.Settings
             TooltipHandler.TipRegion(new Rect(0f, y, width, RowHeight), "SCAEngagementHint".Translate());
             y += RowHeight + Gap;
 
+            y = CheckRow(y, width, "SCAFastNoThreatRelease".Translate(),
+                "SCAFastNoThreatReleaseHint".Translate(),
+                ref s.FastReleaseWhenNoThreats) + Gap;
+
+            y = CheckRow(y, width, "SCAShelteredWork".Translate(),
+                "SCAShelteredWorkHint".Translate(),
+                ref s.AllowShelteredWork) + Gap;
+
             s.DecisionFloorTicks = Mathf.RoundToInt(SliderRow(y, width, "SCADecisionInterval".Translate(), s.DecisionFloorTicks, 6f, 2 * GenTicks.TicksPerRealSecond));
             DrawTicks(y, width, s.DecisionFloorTicks);
             TooltipHandler.TipRegion(new Rect(0f, y, width, RowHeight), "SCAIntervalHint".Translate());
@@ -161,7 +169,10 @@ namespace SmarterCombatAI.Settings
 
             y = CheckRow(y, width, "SCAUnsupportedAllies".Translate(),
                 "SCAUnsupportedAlliesHint".Translate(),
-                ref s.AllowUncoveredAllies) + SectionGap;
+                ref s.AllowUncoveredAllies);
+            y = CheckRow(y, width, "SCAUnsupportedEnemies".Translate(),
+                "SCAUnsupportedEnemiesHint".Translate(),
+                ref s.AllowUncoveredEnemies) + SectionGap;
 
             y = Caption(y, width, "SCARewardDials".Translate());
             float cellWidth = (width - LabelWidth - (RoleNames.Length - 1) * Gap) / RoleNames.Length;

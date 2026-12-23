@@ -45,6 +45,7 @@ namespace SmarterCombatAI.Observation
             bool vanillaPrimaryFast = false;
             bool vanillaPrimaryApparelPrevents = false;
             float vanillaPrimaryRangeSq = 0f;
+            bool meleeAvail = melee.Present && Actuator.HasUsableMeleeAttack(pawn, melee.Verb);
             MapGeometryMirror mirror = MapGeometryMirror.For(context.Map);
 
             if (ceModes)
@@ -111,7 +112,7 @@ namespace SmarterCombatAI.Observation
                             }
                         }
 
-                        if (meleeCol >= 0 && melee.Present && target.HasThing
+                        if (meleeCol >= 0 && meleeAvail && target.HasThing
                             && TargetAllowedBase(context, target, melee: true, hasArea, areaCenter, areaRadius))
                         {
                             bool canMelee = FloodTouches(context, target.Thing)
@@ -134,8 +135,9 @@ namespace SmarterCombatAI.Observation
                             bool legal;
                             if (slot.Melee)
                             {
-                                legal = FloodTouches(context, target.Thing)
-                                    || CombatReachability.CanReach(pawn, target, PathEndMode.Touch);
+                                legal = meleeAvail
+                                    && (FloodTouches(context, target.Thing)
+                                        || CombatReachability.CanReach(pawn, target, PathEndMode.Touch));
                             }
                             else if (slot.Verb == primary.Verb)
                             {
@@ -208,6 +210,11 @@ namespace SmarterCombatAI.Observation
 
             if (slot.Melee)
             {
+                if (!Actuator.HasUsableMeleeAttack(pawn, slot.Verb, target.Thing))
+                {
+                    return false;
+                }
+
                 if (FloodTouches(context, target.Thing))
                 {
                     return true;
@@ -301,13 +308,30 @@ namespace SmarterCombatAI.Observation
                 return owner != null && context.Pawn.HostileTo(owner);
             }
 
-            // Ruin doors are visible to the model even when the route goes around them.
+            if (thing.def.building?.IsTurret == true || thing.TryGetComp<CompExplosive>() != null)
+            {
+                return true;
+            }
+
+            // Ruin doors and impassable walls are visible to the model even when the route goes around them.
             if (thing is Building edifice && (edifice is Building_Door || edifice.def.passability == Traversability.Impassable))
             {
                 return context.PathBlockers.Contains(edifice);
             }
 
-            return true;
+            // Allow destroying passable neutral cover/props only when a standing enemy is actually adjacent to them.
+            CellRect adjacent = thing.OccupiedRect().ExpandedBy(1);
+            List<Pawn> enemies = context.Enemies;
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                Pawn enemy = enemies[i];
+                if (!enemy.Downed && enemy.Spawned && adjacent.Contains(enemy.Position))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // rwsim flood_touches: a cell the travel flood reached touches the thing (one of its cells or a

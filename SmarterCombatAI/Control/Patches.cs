@@ -21,6 +21,7 @@ namespace SmarterCombatAI.Control
         static HarmonyPatches()
         {
             Core.PatchAllUncategorized(typeof(HarmonyPatches).Assembly);
+            PatchFreeWillCompat(Core);
         }
 
         // Thing.DoTick runs for every ticking thing. Leave it alone outside recording.
@@ -37,6 +38,21 @@ namespace SmarterCombatAI.Control
 
             recordingIntervals = enabled;
         }
+
+        // Prevent Free-ish Will from treating Smarter Combat AI's internal orders as manual player overrides.
+        private static void PatchFreeWillCompat(Harmony harmony)
+        {
+            var target = AccessTools.Method("FreeWill.FreeWill_WorldComponent:FreeWillOverride");
+            if (target == null)
+            {
+                return;
+            }
+
+            var prefix = AccessTools.Method(typeof(HarmonyPatches), nameof(FreeWillOverridePrefix));
+            harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+        }
+
+        private static bool FreeWillOverridePrefix() => !BrainDirector.IsIssuingBrainOrder;
     }
 
     // Jobs from a tagged subtree save the main tree's name. RimWorld's normal
@@ -540,6 +556,21 @@ namespace SmarterCombatAI.Control
     }
 
     /// <summary>Discard shared routes when RimWorld clears its own path cache.</summary>
+    [HarmonyPatch(typeof(ReachabilityCache), nameof(ReachabilityCache.CachedResultFor))]
+    internal static class Patch_ReachabilityCache_CachedResultFor
+    {
+        private static bool Prefix(TraverseParms __2, ref BoolUnknown __result)
+        {
+            if (__2.pawn != null && ShelteredWork.IsActive(__2.pawn))
+            {
+                __result = BoolUnknown.Unknown;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     [HarmonyPatch(typeof(Reachability), nameof(Reachability.ClearCache))]
     internal static class Patch_Reachability_ClearCache
     {

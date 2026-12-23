@@ -34,6 +34,12 @@ namespace SmarterCombatAI.Settings
         /// <summary>The in-combat rule's engagement memory: ticks since the pawn was harmed or attacked.</summary>
         public int EngagementMemoryTicks = InCombatRule.DefaultEngagementMemoryTicks;
 
+        /// <summary>Cap post-combat engagement memory to 2 seconds once zero active threats remain on the map.</summary>
+        public bool FastReleaseWhenNoThreats = true;
+
+        /// <summary>Keep sheltered colonists working behind intact closed doors during raids.</summary>
+        public bool AllowShelteredWork = true;
+
         /// <summary>Regular interval in ticks before event, skill and scheduling adjustments.</summary>
         public int DecisionFloorTicks = DecisionClock.DefaultFloorTicks;
 
@@ -55,6 +61,12 @@ namespace SmarterCombatAI.Settings
         /// never had such allies, so it is off by default. Uncovered enemies always count.
         /// </summary>
         public bool AllowUncoveredAllies;
+
+        /// <summary>
+        /// Keep the combat brain active against unsupported/modded enemies (such as modded animals
+        /// or races) using their live stats instead of falling back to vanilla AI for the whole fight.
+        /// </summary>
+        public bool AllowUncoveredEnemies;
 
         /// <summary>
         /// A test tool, never saved and honoured only in dev mode: a simple rule (attack the
@@ -120,6 +132,8 @@ namespace SmarterCombatAI.Settings
             Scribe_Values.Look(ref EnemyTier, "enemyTier", TierChoice.FollowDifficulty);
             Scribe_Values.Look(ref PlayerSideTier, "playerSideTier", TierChoice.High);
             Scribe_Values.Look(ref EngagementMemoryTicks, "engagementMemoryTicks", InCombatRule.DefaultEngagementMemoryTicks);
+            Scribe_Values.Look(ref FastReleaseWhenNoThreats, "fastReleaseWhenNoThreats", true);
+            Scribe_Values.Look(ref AllowShelteredWork, "allowShelteredWork", true);
             Scribe_Values.Look(ref DecisionFloorTicks, "decisionFloorTicks", DecisionClock.DefaultFloorTicks);
             Scribe_Values.Look(ref DebugOverlay, "debugOverlay", false);
             Scribe_Values.Look(ref BudgetReadout, "budgetReadout", false);
@@ -128,6 +142,7 @@ namespace SmarterCombatAI.Settings
             Scribe_Deep.Look(ref Demo, "demo");
             Demo ??= new DemoPreferences();
             Scribe_Values.Look(ref AllowUncoveredAllies, "allowUncoveredAllies", false);
+            Scribe_Values.Look(ref AllowUncoveredEnemies, "allowUncoveredEnemies", false);
             LookDials(TeamRole.Attacker, "attacker", ref AttackerValueOfLives, ref AttackerBaseProtectionWeight, ref AttackerSpiteWeight);
             LookDials(TeamRole.Defender, "defender", ref DefenderValueOfLives, ref DefenderBaseProtectionWeight, ref DefenderSpiteWeight);
             LookDials(TeamRole.Skirmisher, "skirmisher", ref SkirmisherValueOfLives, ref SkirmisherBaseProtectionWeight, ref SkirmisherSpiteWeight);

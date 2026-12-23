@@ -1,5 +1,8 @@
+using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Observation;
+using SmarterCombatAI.Observation.Families;
 using SmarterCombatAI.Replay;
+using SmarterCombatAI.Settings;
 using RimWorld;
 using Verse;
 using Verse.AI;
@@ -27,6 +30,86 @@ namespace SmarterCombatAI.Control
 
         /// <summary>Whether the pawn runs a job the brain's intent gave.</summary>
         public static bool RunsIntentJob(Pawn pawn) => pawn.CurJob != null && pawn.CurJob.jobGiver is JobGiver_BrainIntent;
+
+        /// <summary>
+        /// True when <paramref name="def"/> is null or a passive stand/wait job (including Combat Motion's
+        /// in-place wait mutation <c>CM_FightInPlace</c>) that can trap a pawn instead of running its intent.
+        /// </summary>
+        public static bool IsStandOrWaitJob(JobDef def)
+        {
+            return def == null
+                || def == JobDefOf.Wait
+                || def == JobDefOf.Wait_Combat
+                || def == JobDefOf.Wait_MaintainPosture
+                || def == JobDefOf.Wait_Wander
+                || def.defName == "CM_FightInPlace";
+        }
+
+        /// <summary>
+        /// If a controlled pawn has an active Move/Attack/ManTurret intent but is sitting in null or a
+        /// passive stand/wait job that does not match its intent, force the job tracker to re-evaluate.
+        /// </summary>
+        public static bool KickJobIfStuck(BrainPawnState state)
+        {
+            Pawn pawn = state?.Pawn;
+            if (pawn == null || !pawn.Spawned || pawn.Dead || pawn.Downed || pawn.InMentalState
+                || pawn.jobs == null || PlayerOrderActive(pawn, state.GearJobId) || state.ShelteredWorkActive)
+            {
+                return false;
+            }
+
+            if (state.Intent.Kind == IntentKind.Native || state.Intent.Kind == IntentKind.Idle || state.GearJobId >= 0)
+            {
+                return false;
+            }
+
+            if (RunsIntentJob(pawn) && SelfFamily.JobMatchesIntent(pawn, state.Intent))
+            {
+                return false;
+            }
+
+            if (!IsStandOrWaitJob(pawn.CurJob?.def))
+            {
+                return false;
+            }
+
+            if (pawn.CurJob != null)
+            {
+                ReplayHooks.RecordIntentInterrupt(pawn);
+                pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
+            }
+            else
+            {
+                pawn.jobs.CheckForJobOverride();
+            }
+
+            state.IntentJobId = RunsIntentJob(pawn) ? pawn.CurJob.loadID : -1;
+            return true;
+        }
+
+        /// <summary>Logs why an Attack intent failed to produce a job (rate-limited, DebugOverlay only).</summary>
+        internal static void DiagnoseAttackFailure(BrainPawnState state, BrainIntent intent, int tick)
+        {
+            if (SmarterCombatAIMod.Settings?.DebugOverlay != true || state?.Pawn == null)
+            {
+                return;
+            }
+
+            if (state.LastDiagTick >= 0 && tick - state.LastDiagTick < 60)
+            {
+                return;
+            }
+
+            state.LastDiagTick = tick;
+            Pawn pawn = state.Pawn;
+            Thing thing = intent.Target.Thing;
+            bool hasVerb = intent.Verb != null && HasVerb(pawn, intent.Verb);
+            bool avail = hasVerb && intent.Verb.Available();
+            string targetDesc = thing != null
+                ? $"{thing.LabelShort} (spawned={thing.Spawned}, destroyed={thing.Destroyed}, mapMatch={thing.Map == pawn.Map}, downed={(thing as Pawn)?.Downed == true})"
+                : intent.Target.Cell.ToString();
+            Log.Message($"[SmarterCombatAI] Attack failed for {pawn.LabelShort}: target={targetDesc}, verb={intent.Verb?.verbProps?.label ?? "null"}, hasVerb={hasVerb}, avail={avail}, aimMode={intent.AimMode}, curJob={pawn.CurJob?.def?.defName ?? "null"}");
+        }
 
         /// <summary>
         /// Whether the pawn runs a job the brain keeps when it takes the pawn (rwsim runs_insert_job):
@@ -134,6 +217,7 @@ namespace SmarterCombatAI.Control
         {
             if (intent.SameAs(state.Intent) && !state.IntentFailed)
             {
+                KickJobIfStuck(state);
                 return false;
             }
 
@@ -161,9 +245,18 @@ namespace SmarterCombatAI.Control
                 ReplayHooks.RecordIntentInterrupt(pawn);
                 pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
             }
-            else if (leaving && pawn.CurJob == null && pawn.Spawned && !pawn.Dead)
+            else if ((leaving || IsStandOrWaitJob(pawn.CurJob?.def)) && pawn.Spawned && !pawn.Dead
+                && pawn.jobs != null && !PlayerOrderActive(pawn, state.GearJobId))
             {
-                pawn.jobs?.CheckForJobOverride();
+                if (pawn.CurJob != null)
+                {
+                    ReplayHooks.RecordIntentInterrupt(pawn);
+                    pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
+                }
+                else
+                {
+                    pawn.jobs.CheckForJobOverride();
+                }
             }
 
             state.IntentJobId = RunsIntentJob(pawn) ? pawn.CurJob.loadID : -1;
@@ -184,13 +277,33 @@ namespace SmarterCombatAI.Control
 
             state.IntentFailed = true;
             Pawn pawn = state.Pawn;
-            if (RunsIntentJob(pawn) && pawn.CurJob.def != JobDefOf.Wait_Combat)
+            if (RunsIntentJob(pawn) && !IsStandOrWaitJob(pawn.CurJob.def))
             {
                 ReplayHooks.RecordIntentInterrupt(pawn);
                 pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Whether the pawn can execute a melee attack (JobDriver_AttackMelee picks its own verb via
+        /// Pawn_MeleeVerbs.TryMeleeAttack when verbToUse is null, so a pawn with any usable melee verb
+        /// can melee even if FirstMeleeVerb(pawn) is disabled by a mod like Combat Motion).
+        /// </summary>
+        public static bool HasUsableMeleeAttack(Pawn pawn, Verb slotVerb, Thing target = null)
+        {
+            if (pawn == null || !pawn.kindDef.canMeleeAttack)
+            {
+                return false;
+            }
+
+            if (slotVerb != null && HasVerb(pawn, slotVerb) && slotVerb.Available())
+            {
+                return true;
+            }
+
+            return pawn.meleeVerbs?.TryGetMeleeVerb(target) != null;
         }
 
         /// <summary>
@@ -217,6 +330,11 @@ namespace SmarterCombatAI.Control
                 {
                     return false;
                 }
+            }
+
+            if (intent.Verb.verbProps.IsMeleeAttack)
+            {
+                return HasUsableMeleeAttack(pawn, intent.Verb, thing);
             }
 
             return HasVerb(pawn, intent.Verb)
@@ -277,6 +395,8 @@ namespace SmarterCombatAI.Control
             {
                 job = JobMaker.MakeJob(JobDefOf.AttackMelee, target);
                 job.playerForced = true;
+                job.canBashDoors = pawn.Faction?.IsPlayer != true || target.Thing is Building_Door;
+                job.canBashFences = true;
                 if (target.Thing is Pawn victim)
                 {
                     job.killIncappedTarget = victim.Downed;

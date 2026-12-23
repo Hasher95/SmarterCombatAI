@@ -47,6 +47,8 @@ namespace SmarterCombatAI.Control
         private int scanTick = -1;
         private int engagementMemory;
         private bool allowUncoveredAllies;
+        private bool allowUncoveredEnemies;
+        private bool fastReleaseWhenNoThreats;
 
         internal ShelteredWork.MapShelterSnapshot Shelter;
 
@@ -71,7 +73,9 @@ namespace SmarterCombatAI.Control
         private Side SideFor(Faction faction, int tick, BrainSettings settings)
         {
             if (scanTick != tick || engagementMemory != settings.EngagementMemoryTicks
-                || allowUncoveredAllies != settings.AllowUncoveredAllies)
+                || allowUncoveredAllies != settings.AllowUncoveredAllies
+                || allowUncoveredEnemies != settings.AllowUncoveredEnemies
+                || fastReleaseWhenNoThreats != settings.FastReleaseWhenNoThreats)
             {
                 foreach (Side side in sides.Values)
                 {
@@ -81,6 +85,8 @@ namespace SmarterCombatAI.Control
                 scanTick = tick;
                 engagementMemory = settings.EngagementMemoryTicks;
                 allowUncoveredAllies = settings.AllowUncoveredAllies;
+                allowUncoveredEnemies = settings.AllowUncoveredEnemies;
+                fastReleaseWhenNoThreats = settings.FastReleaseWhenNoThreats;
             }
 
             if (!sides.TryGetValue(faction.loadID, out Side result))
@@ -118,7 +124,8 @@ namespace SmarterCombatAI.Control
             }
 
             CombatSignals signals = CombatSense.PersonalSignals(pawn, true, tick, engagementMemory);
-            return InCombatRule.Evaluate(signals, engagementMemory);
+            int noThreatMemory = InCombatRule.EffectiveMemoryWhenNoThreats(engagementMemory, fastReleaseWhenNoThreats);
+            return InCombatRule.Evaluate(signals, noThreatMemory);
         }
 
         private LordEngagementSummary GetLordEngagementSummary(Lord lord, List<Thing> threats, int tick)
@@ -247,7 +254,10 @@ namespace SmarterCombatAI.Control
                     ? tick - pawn.mindState.lastAttackTargetTick
                     : int.MaxValue,
             };
-            return RaidControlRules.Evaluate(signals, engagementMemory);
+            int effectiveMemory = threats.Count == 0
+                ? InCombatRule.EffectiveMemoryWhenNoThreats(engagementMemory, fastReleaseWhenNoThreats)
+                : engagementMemory;
+            return RaidControlRules.Evaluate(signals, effectiveMemory);
         }
 
         internal Pawn FindFightGap(Pawn pawn, int tick, BrainSettings settings)
@@ -259,6 +269,13 @@ namespace SmarterCombatAI.Control
             }
 
             Side side = SideFor(faction, tick, settings);
+            if (allowUncoveredEnemies && allowUncoveredAllies)
+            {
+                side.Gap = null;
+                side.GapChecked = true;
+                return null;
+            }
+
             if (!side.GapChecked)
             {
                 RefreshUncovered(tick);
@@ -289,11 +306,14 @@ namespace SmarterCombatAI.Control
         private Pawn FirstGap(Pawn pawn, Faction faction, int tick)
         {
             // Dormant, incapacitated and peaceful pawns do not send a squad back to vanilla.
-            foreach (Pawn other in uncovered)
+            if (!allowUncoveredEnemies)
             {
-                if (CombatSense.IsActiveHostileCombatant(other, faction, tick, engagementMemory))
+                foreach (Pawn other in uncovered)
                 {
-                    return other;
+                    if (CombatSense.IsActiveHostileCombatant(other, faction, tick, engagementMemory))
+                    {
+                        return other;
+                    }
                 }
             }
 

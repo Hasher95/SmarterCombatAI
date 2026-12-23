@@ -163,6 +163,7 @@ namespace SmarterCombatAI.Control
 
             if (wasActive && !eligible)
             {
+                state.ShelterIdleStartTick = -1;
                 // Shelter breached, door opened/bashed, or enemy gained LOS: snap back to combat immediately.
                 if (pawn.jobs != null && !Actuator.RunsIntentJob(pawn) && !Actuator.PlayerOrderActive(pawn, state.GearJobId))
                 {
@@ -171,10 +172,53 @@ namespace SmarterCombatAI.Control
 
                 BrainDirector.NotifyEvent(pawn, DecisionEvent.Hazard);
             }
-            else if (!wasActive && eligible && Actuator.RunsIntentJob(pawn))
+            else if (eligible)
             {
-                pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
+                if (!wasActive && Actuator.RunsIntentJob(pawn))
+                {
+                    pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
+                }
+
+                JobDef curDef = pawn.CurJobDef;
+                bool isIdleStand = pawn.CurJob == null
+                    || curDef == JobDefOf.Wait
+                    || curDef == JobDefOf.Wait_Combat
+                    || curDef == JobDefOf.Wait_MaintainPosture;
+                if (isIdleStand)
+                {
+                    if (state.ShelterIdleStartTick < 0)
+                    {
+                        state.ShelterIdleStartTick = tick;
+                    }
+                    else if (ShelteredWorkRules.IdleStandExceeded(state.ShelterIdleStartTick, tick))
+                    {
+                        state.ShelterCooldownUntilTick = tick + ShelteredWorkRules.BackoffCooldownTicks;
+                        Exit(state, interruptJob: true);
+                        BrainDirector.NotifyEvent(pawn, DecisionEvent.Hazard);
+                    }
+                }
+                else
+                {
+                    state.ShelterIdleStartTick = -1;
+                }
             }
+            else
+            {
+                state.ShelterIdleStartTick = -1;
+            }
+        }
+
+        /// <summary>Exits sheltered peacetime work on a path failure so a blocked outdoor job never traps the pawn standing.</summary>
+        internal static void NotifyPathFailed(BrainPawnState state, int tick)
+        {
+            if (state == null || !state.ShelteredWorkActive)
+            {
+                return;
+            }
+
+            state.ShelterCooldownUntilTick = tick + ShelteredWorkRules.BackoffCooldownTicks;
+            Exit(state, interruptJob: true);
+            BrainDirector.NotifyEvent(state.Pawn, DecisionEvent.Hazard);
         }
 
         /// <summary>Exits sheltered peacetime work immediately (on active combat order or pawn release).</summary>
@@ -186,7 +230,9 @@ namespace SmarterCombatAI.Control
             }
 
             state.ShelteredWorkActive = false;
+            state.ShelterIdleStartTick = -1;
             RemoveActive(state.Pawn.thingIDNumber);
+            state.Pawn?.Map?.reachability?.ClearCache();
 
             Pawn pawn = state.Pawn;
             if (interruptJob && pawn != null && pawn.Spawned && !pawn.Dead && pawn.jobs != null
@@ -222,7 +268,8 @@ namespace SmarterCombatAI.Control
             }
 
             int sinceHarm = pawn.mindState == null ? int.MaxValue : tick - pawn.mindState.lastHarmTick;
-            if (!ShelteredWorkRules.CanWork(state.Intent.Kind, sinceHarm))
+            bool settingOn = BrainControl.Settings?.AllowShelteredWork == true;
+            if (!ShelteredWorkRules.AllowShelter(settingOn, state.Intent.Kind, sinceHarm, tick, state.ShelterCooldownUntilTick))
                 return false;
 
             Map map = pawn.Map;
@@ -369,12 +416,15 @@ namespace SmarterCombatAI.Control
                     next[pawnId] = snap.ExteriorDoorIds;
                     activeDoorBlocks = next;
                     activeCount = next.Count;
+                    state.Pawn?.Map?.reachability?.ClearCache();
                 }
             }
             else if (state.ShelteredWorkActive)
             {
                 state.ShelteredWorkActive = false;
+                state.ShelterIdleStartTick = -1;
                 RemoveActive(pawnId);
+                state.Pawn?.Map?.reachability?.ClearCache();
             }
         }
 

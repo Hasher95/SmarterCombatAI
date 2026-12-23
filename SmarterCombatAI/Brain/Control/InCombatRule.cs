@@ -49,6 +49,22 @@ namespace SmarterCombatAI.Brain.Control
     public static class InCombatRule
     {
         public const int DefaultEngagementMemoryTicks = 600;
+        public const int DefaultNoThreatMemoryCapTicks = 120;
+
+        /// <summary>
+        /// Effective engagement memory when no active hostile threats remain on the map.
+        /// Never lengthens a configured memory that is already shorter than the cap.
+        /// </summary>
+        public static int EffectiveMemoryWhenNoThreats(int engagementMemoryTicks, bool fastReleaseWhenNoThreats,
+            int noThreatCapTicks = DefaultNoThreatMemoryCapTicks)
+        {
+            if (!fastReleaseWhenNoThreats || noThreatCapTicks < 0)
+            {
+                return engagementMemoryTicks;
+            }
+
+            return engagementMemoryTicks < noThreatCapTicks ? engagementMemoryTicks : noThreatCapTicks;
+        }
 
         public static CombatReason Evaluate(CombatSignals signals, int engagementMemoryTicks)
         {

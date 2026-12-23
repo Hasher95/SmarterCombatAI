@@ -212,9 +212,17 @@ namespace SmarterCombatAI.Observation
             Apparel apparel = ApparelAt(pawn.Map, cell);
             apparel.SetForbidden(false, warnOnFail: false);
             Job wear = JobMaker.MakeJob(JobDefOf.Wear, apparel);
-            if (!pawn.jobs.TryTakeOrderedJob(wear, JobTag.Misc))
+            BrainDirector.PushBrainOrder();
+            try
             {
-                return "the Wear order was refused";
+                if (!pawn.jobs.TryTakeOrderedJob(wear, JobTag.Misc))
+                {
+                    return "the Wear order was refused";
+                }
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
             }
 
             job = wear;
@@ -234,9 +242,17 @@ namespace SmarterCombatAI.Observation
 
             Building_OutfitStand stand = StandAt(pawn.Map, cell);
             Job swap = JobMaker.MakeJob(JobDefOf.UseOutfitStand, stand);
-            if (!pawn.jobs.TryTakeOrderedJob(swap, JobTag.Misc))
+            BrainDirector.PushBrainOrder();
+            try
             {
-                return "the swap order was refused";
+                if (!pawn.jobs.TryTakeOrderedJob(swap, JobTag.Misc))
+                {
+                    return "the swap order was refused";
+                }
+            }
+            finally
+            {
+                BrainDirector.PopBrainOrder();
             }
 
             if (stand.Faction == Faction.OfPlayer)

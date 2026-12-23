@@ -221,7 +221,7 @@ namespace SmarterCombatAI.Observation.Families
                 return false;
             }
 
-            bool waiting = def == JobDefOf.Wait || def == JobDefOf.Wait_Combat;
+            bool waiting = def == JobDefOf.Wait || def == JobDefOf.Wait_Combat || def.defName == "CM_FightInPlace";
             switch (intent.Kind)
             {
                 case IntentKind.Idle:

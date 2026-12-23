@@ -27,6 +27,21 @@ namespace SmarterCombatAI.Control
         // Jumping pawns retain control between takeoff and landing.
         internal static readonly HashSet<Pawn> Flying = new HashSet<Pawn>();
 
+        [ThreadStatic]
+        private static int issuingBrainOrderDepth;
+
+        internal static bool IsIssuingBrainOrder => issuingBrainOrderDepth > 0;
+
+        internal static void PushBrainOrder() => issuingBrainOrderDepth++;
+
+        internal static void PopBrainOrder()
+        {
+            if (issuingBrainOrderDepth > 0)
+            {
+                issuingBrainOrderDepth--;
+            }
+        }
+
         private static BrainDirector instance;
         private static int tierVersion;
 
@@ -166,7 +181,14 @@ namespace SmarterCombatAI.Control
             BrainPawnState state = BrainControl.StateOf(pawn);
             if (state != null && state.Controlled)
             {
-                Notify(state, DecisionEvent.PathFailed, Find.TickManager.TicksGame);
+                int tick = Find.TickManager.TicksGame;
+                if (state.ShelteredWorkActive)
+                {
+                    ShelteredWork.NotifyPathFailed(state, tick);
+                    return;
+                }
+
+                Notify(state, DecisionEvent.PathFailed, tick);
                 instance.pathFailures.Add(state);
             }
         }
@@ -646,6 +668,10 @@ namespace SmarterCombatAI.Control
                     pawn.jobs.ClearQueuedJobs(canReturnToPool: true);
                     pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
                 }
+                else if (Actuator.IsStandOrWaitJob(pawn.CurJob?.def))
+                {
+                    pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
+                }
                 else
                 {
                     pawn.jobs.CheckForJobOverride();
@@ -753,6 +779,19 @@ namespace SmarterCombatAI.Control
 
                 StepCarryOrder(state);
                 ShelteredWork.RefreshPawn(state, tick);
+                if (!state.IntentFailed
+                    && (state.Intent.Kind == IntentKind.Move || state.Intent.Kind == IntentKind.Attack)
+                    && state.Intent.ChangedTick >= 0 && tick - state.Intent.ChangedTick >= 15
+                    && state.GearJobId < 0)
+                {
+                    Actuator.KickJobIfStuck(state);
+                }
+
+                if (Gen.IsHashIntervalTick(pawn, 60))
+                {
+                    YayoCombatCompat.TryAutoReloadForControlled(pawn);
+                }
+
                 state.IntentJobId = Actuator.RunsIntentJob(pawn) ? pawn.CurJob.loadID : -1;
             }
 

@@ -139,6 +139,11 @@ namespace SmarterCombatAI.Control
         protected override Job TryGiveJob(Pawn pawn)
         {
             BrainPawnState state = BrainControl.StateOf(pawn);
+            return BuildJob(pawn, state);
+        }
+
+        private static Job BuildJob(Pawn pawn, BrainPawnState state)
+        {
             if (state == null || state.IntentFailed)
             {
                 return Actuator.HoldJob();
@@ -183,6 +188,7 @@ namespace SmarterCombatAI.Control
                     Job job = Actuator.AttackRunnable(pawn, intent) ? Actuator.ForceTargetJob(pawn, intent.Verb, intent.Target) : null;
                     if (job == null)
                     {
+                        Actuator.DiagnoseAttackFailure(state, intent, Find.TickManager?.TicksGame ?? 0);
                         state.IntentFailed = true;
                         return Actuator.HoldJob();
                     }

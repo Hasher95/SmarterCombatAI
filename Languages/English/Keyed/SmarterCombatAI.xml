@@ -34,10 +34,16 @@
   <SCADecisionTiming>DECISION TIMING</SCADecisionTiming>
   <SCAEngagementMemory>Engagement memory</SCAEngagementMemory>
   <SCAEngagementHint>How long a recent attack keeps a pawn in combat.</SCAEngagementHint>
+  <SCAFastNoThreatRelease>Fast release when no threats remain</SCAFastNoThreatRelease>
+  <SCAFastNoThreatReleaseHint>Cap post-combat wait to 2 seconds once zero active enemies remain on the map, while keeping full engagement memory during active fights.</SCAFastNoThreatReleaseHint>
+  <SCAShelteredWork>Keep sheltered colonists working indoors during raids</SCAShelteredWork>
+  <SCAShelteredWorkHint>When on, colonists behind intact closed doors keep doing indoor work until walls/doors are breached, a path fails, or they stand idle. Turn off so armed colonists leave closed rooms to defend.</SCAShelteredWorkHint>
   <SCADecisionInterval>Decision interval</SCADecisionInterval>
   <SCAIntervalHint>Events can prompt an earlier decision. Pawns may wait longer in large fights.</SCAIntervalHint>
   <SCAUnsupportedAllies>Fight beside unsupported allies (experimental)</SCAUnsupportedAllies>
   <SCAUnsupportedAlliesHint>Experimental. With this off, unsupported allies return the side to vanilla AI. Unsupported enemies always do.</SCAUnsupportedAlliesHint>
+  <SCAUnsupportedEnemies>Fight unsupported/modded enemies (experimental)</SCAUnsupportedEnemies>
+  <SCAUnsupportedEnemiesHint>Experimental. Keep the combat brain active against modded animals and races using their live stats instead of falling back to vanilla AI.</SCAUnsupportedEnemiesHint>
   <SCARewardDials>REWARD DIALS</SCARewardDials>
   <SCAValueLives>Value of lives</SCAValueLives>
   <SCAValueLivesHint>How much this role values keeping its fighters alive.</SCAValueLivesHint>

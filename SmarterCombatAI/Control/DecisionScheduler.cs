@@ -4,6 +4,7 @@ using System.Threading;
 using SmarterCombatAI.Brain.Control;
 using SmarterCombatAI.Interface;
 using SmarterCombatAI.Observation;
+using SmarterCombatAI.Observation.Families;
 using SmarterCombatAI.Replay;
 using Verse;
 
@@ -159,6 +160,19 @@ namespace SmarterCombatAI.Control
             {
                 switch (decision.Kind)
                 {
+                    case ActionKind.Continue:
+                        if (state.IntentFailed)
+                        {
+                            note = "intent failed; waiting to recover";
+                        }
+                        else if (state.Intent.Kind != IntentKind.Native && state.Intent.Kind != IntentKind.Idle
+                            && !Actuator.RunsInsertJob(state.Pawn)
+                            && !SelfFamily.JobMatchesIntent(state.Pawn, state.Intent)
+                            && Actuator.KickJobIfStuck(state))
+                        {
+                            note = "restarted stuck job";
+                        }
+                        break;
                     case ActionKind.Idle:
                         note = Intend(state, BrainIntent.Idle(), tick);
                         GearOrders.EndOrderedJob(state);
@@ -212,9 +226,13 @@ namespace SmarterCombatAI.Control
                 return "kept";
             }
 
-            bool changes = state.IntentFailed || !intent.SameAs(state.Intent);
+            bool needsRecovery = state.IntentFailed
+                || (state.Intent.Kind != IntentKind.Native && state.Intent.Kind != IntentKind.Idle
+                    && !SelfFamily.JobMatchesIntent(state.Pawn, state.Intent)
+                    && Actuator.IsStandOrWaitJob(state.Pawn.CurJob?.def));
+            bool changes = needsRecovery || !intent.SameAs(state.Intent);
             if (changes && Source.IsPolicy && state.Intent.Kind != IntentKind.ManTurret
-                && Discipline.SwitchRefused(state.Tier.MinSwitchTicks, state.Intent.ChangedTick, tick))
+                && Discipline.ShouldRefuseSwitch(state.Tier.MinSwitchTicks, state.Intent.ChangedTick, tick, needsRecovery))
             {
                 return "switch refused by the tier's discipline";
             }

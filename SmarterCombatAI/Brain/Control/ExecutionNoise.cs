@@ -102,5 +102,14 @@ namespace SmarterCombatAI.Brain.Control
         {
             return lastIntentChangeTick >= 0 && tick - lastIntentChangeTick < minSwitchTicks;
         }
+
+        /// <summary>
+        /// Like <see cref="SwitchRefused(int, int, int)"/>, but never blocks recovery when the current
+        /// intent failed or the pawn is stuck in a mismatched stand/wait job.
+        /// </summary>
+        public static bool ShouldRefuseSwitch(int minSwitchTicks, int lastIntentChangeTick, int tick, bool needsRecovery)
+        {
+            return !needsRecovery && SwitchRefused(minSwitchTicks, lastIntentChangeTick, tick);
+        }
     }
 }
